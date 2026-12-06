@@ -13,7 +13,7 @@ export function testCatalog(
   }>,
 ): LoadedCatalog {
   const yaml = [
-    'apiVersion: gcp-api-allowlist.backstage.io/v1',
+    'apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1',
     'kind: ApiAllowlistCatalog',
     'metadata:',
     '  name: test',

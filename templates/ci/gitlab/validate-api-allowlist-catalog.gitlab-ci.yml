@@ -2,6 +2,8 @@
 # .gitlab-ci.yml). Needs no cloud access and no secret. Copy schemas/api-allowlist-catalog.schema.json of the plugin
 # release you run next to the catalog (path below), and update it with the plugin. Pin the image by digest in your
 # copy (`python:3.12-slim@sha256:<digest>`), as your registry policy requires.
+# The catalog starts with `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1` and
+# `kind: ApiAllowlistCatalog`; no other value is accepted.
 # Rules JSON Schema cannot express (each `service` listed once, `dependencies` naming catalog services) are checked by
 # the plugin's loader; the sync status page shows them.
 validate-api-allowlist-catalog:

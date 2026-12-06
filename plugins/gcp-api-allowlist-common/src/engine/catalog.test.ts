@@ -1,6 +1,6 @@
 import { loadCatalog, parseCatalog } from './catalog';
 
-const header = `apiVersion: gcp-api-allowlist.backstage.io/v1
+const header = `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
 kind: ApiAllowlistCatalog
 metadata:
   name: test
@@ -117,26 +117,47 @@ describe('parseCatalog', () => {
     ]);
   });
 
-  it('accepts the deprecated whitelist names with a warning', () => {
-    const result = parseCatalog(
-      `apiVersion: gcp-api-whitelist.backstage.io/v1
-kind: ApiWhitelistCatalog
+  it.each([
+    [
+      'the removed apiVersion',
+      'gcp-api-whitelist.backstage.io/v1',
+      'ApiAllowlistCatalog',
+      '/apiVersion',
+      'gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1',
+    ],
+    [
+      'the removed kind',
+      'gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1',
+      'ApiWhitelistCatalog',
+      '/kind',
+      'ApiAllowlistCatalog',
+    ],
+    [
+      'the previous provisional apiVersion',
+      'gcp-api-allowlist.backstage.io/v1',
+      'ApiAllowlistCatalog',
+      '/apiVersion',
+      'gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1',
+    ],
+  ])(
+    'rejects %s with an error that names the expected value (no alias, #30)',
+    (_name, apiVersion, kind, path, expected) => {
+      const result = parseCatalog(
+        `apiVersion: ${apiVersion}
+kind: ${kind}
 metadata:
   name: legacy
 apis: []
 `,
-    );
+      );
 
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.warnings).toEqual([
-      expect.objectContaining({
-        code: 'deprecated-alias',
-        path: '/apiVersion',
-      }),
-      expect.objectContaining({ code: 'deprecated-alias', path: '/kind' }),
-    ]);
-  });
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.issues).toEqual([
+        { code: 'schema', path, message: expect.stringContaining(expected) },
+      ]);
+    },
+  );
 
   it('is pure: the same text gives deep-equal results', () => {
     expect(parseCatalog(valid)).toEqual(parseCatalog(valid));
@@ -171,7 +192,7 @@ describe('loadCatalog', () => {
     expect(result.issues.length).toBeGreaterThan(0);
   });
 
-  it('carries the warnings of an accepted catalog', () => {
+  it('keeps the last known good catalog when the new text uses a removed name', () => {
     const result = loadCatalog(
       `apiVersion: gcp-api-whitelist.backstage.io/v1
 kind: ApiAllowlistCatalog
@@ -182,7 +203,7 @@ apis: []
       previous.catalog,
     );
 
-    expect(result.status).toBe('ok');
-    expect(result.warnings.map(w => w.code)).toEqual(['deprecated-alias']);
+    expect(result.status).toBe('kept-last-known-good');
+    expect(result.active).toBe(previous.catalog);
   });
 });

@@ -7,19 +7,13 @@
   "properties": {
     "apiVersion": {
       "type": "string",
-      "enum": [
-        "gcp-api-allowlist.backstage.io/v1",
-        "gcp-api-whitelist.backstage.io/v1"
-      ],
-      "description": "\"gcp-api-allowlist.backstage.io/v1\"; \"gcp-api-whitelist.backstage.io/v1\" is a deprecated alias."
+      "const": "gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1",
+      "description": "Always \"gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1\"."
     },
     "kind": {
       "type": "string",
-      "enum": [
-        "ApiAllowlistCatalog",
-        "ApiWhitelistCatalog"
-      ],
-      "description": "\"ApiAllowlistCatalog\"; \"ApiWhitelistCatalog\" is a deprecated alias."
+      "const": "ApiAllowlistCatalog",
+      "description": "Always \"ApiAllowlistCatalog\"."
     },
     "metadata": {
       "type": "object",

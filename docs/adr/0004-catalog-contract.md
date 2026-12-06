@@ -1,7 +1,7 @@
-# 0004 — The allowlist catalog contract: apiVersion, the `locked` tier, JSON Schema, whitelist alias
+# 0004 — The allowlist catalog contract: apiVersion, the `locked` tier, JSON Schema, no alias
 
-**Status:** Proposed — 2026-12-06 (operator decision pending, `docs/DECISIONS.md` rows `catalog.tiers` and
-`catalog.api-version`)
+**Status:** Accepted — 2026-12-06 (operator, session of 2026-12-06: #29 and #30; `docs/DECISIONS.md` rows
+`catalog.tiers` and `catalog.api-version`)
 
 ## Context
 
@@ -25,6 +25,9 @@ For the apiVersion:
 1. `gcp-api-allowlist.backstage.io/v1` — the spec's pattern with D6 applied; reads like a Backstage-owned group.
 2. `gcp-api-allowlist.belayline.dev/v1` — consistent with the npm scope, but names a domain nobody owns here.
 3. `belayline.io/gcp-api-allowlist/v1` — same issue.
+4. `gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1` — the group under the suite's GitHub organisation
+   `gcp-backstage-plugins` (a domain its owner controls), and `v1alpha1` while the plugin is pre-alpha (chosen by the
+   operator, #30).
 
 For `locked`:
 
@@ -34,13 +37,13 @@ For `locked`:
    where it applies (its `environments`, if any, list the project's environment) raises the drift finding
    `LOCKED_DISABLED` (warning, operator decision of 2026-12-06, #29), shown as `DISABLED` with a hint.
 
-## Decision (proposed)
+## Decision
 
-- `apiVersion: gcp-api-allowlist.backstage.io/v1`, `kind: ApiAllowlistCatalog` (option 1, the spec's own pattern with
-  D6 applied), until the operator chooses otherwise; a rename before the first publication is a search and replace.
-- Backward compatibility: the loader also accepts `apiVersion: gcp-api-whitelist.backstage.io/v1` and
-  `kind: ApiWhitelistCatalog` (the spec's original names) as deprecated aliases, and reports a `deprecated-alias`
-  warning so that the adopter renames the file. "whitelist" appears nowhere else in code, UI or docs (D6).
+- `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1`, `kind: ApiAllowlistCatalog` (option 4,
+  the operator's choice, #30).
+- No alias: the spec draft's whitelist names and the earlier provisional `gcp-api-allowlist.backstage.io/v1` are
+  rejected by the schema and the loader, with a message that names the expected value; the plugin then keeps its last
+  valid catalog. "whitelist" stays only as a search keyword in the README and the repository topics (D6 as amended).
 - Tiers: `allowed | restricted | forbidden | locked`; a fourth drift kind, `LOCKED_DISABLED` (warning), for a
   `locked` API that is not enabled (#29).
 - The JSON Schema (draft 2020-12, [specification](https://json-schema.org/draft/2020-12))
@@ -53,4 +56,3 @@ For `locked`:
 ## Consequences
 
 - An adopter can validate the catalog in their own CI with any draft 2020-12 validator.
-- Open question for the operator: the apiVersion group (option 1, 2 or 3).

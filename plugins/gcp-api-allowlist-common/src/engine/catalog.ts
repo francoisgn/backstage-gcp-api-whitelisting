@@ -4,8 +4,6 @@ import {
   ApiTier,
   CatalogEntry,
   catalogSchema,
-  DEPRECATED_CATALOG_API_VERSION,
-  DEPRECATED_CATALOG_KIND,
 } from '../contracts/catalog';
 import { toContractIssues } from '../contracts/issues';
 
@@ -20,8 +18,7 @@ export interface CatalogIssue {
     | 'yaml-syntax'
     | 'schema'
     | 'duplicate-service'
-    | 'unknown-dependency'
-    | 'deprecated-alias';
+    | 'unknown-dependency';
   path: string;
   message: string;
   line?: number;
@@ -107,22 +104,8 @@ export function parseCatalog(text: string): ParseCatalogResult {
     return { ok: false, issues };
   }
 
+  // No rule warns today (the name aliases were removed, #30); the field stays for compatibility.
   const warnings: CatalogIssue[] = [];
-  if (catalog.apiVersion === DEPRECATED_CATALOG_API_VERSION) {
-    warnings.push({
-      code: 'deprecated-alias',
-      path: '/apiVersion',
-      message: `deprecated apiVersion, rename it to gcp-api-allowlist.backstage.io/v1`,
-    });
-  }
-  if (catalog.kind === DEPRECATED_CATALOG_KIND) {
-    warnings.push({
-      code: 'deprecated-alias',
-      path: '/kind',
-      message: 'deprecated kind, rename it to ApiAllowlistCatalog',
-    });
-  }
-
   const countsByTier = Object.fromEntries(
     API_TIERS.map(tier => [tier, 0]),
   ) as Record<ApiTier, number>;

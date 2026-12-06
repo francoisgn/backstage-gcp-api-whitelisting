@@ -1,6 +1,6 @@
 # The example of the spec (docs/spec/gcp-api-allowlist-spec.md §4.1), with the allowlist names (D6) and the
 # `locked` tier (ADR 0004).
-apiVersion: gcp-api-allowlist.backstage.io/v1
+apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
 kind: ApiAllowlistCatalog
 metadata:
   name: example-gcp-apis

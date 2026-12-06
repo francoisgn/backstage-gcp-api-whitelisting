@@ -50,9 +50,13 @@ service account, a permission, a repository or a ticket project. Never write a c
 
 1. Create the catalog file in the organisation's catalog repository (not in this one), for example
    `apis/allowlist.yaml`, following `schemas/api-allowlist-catalog.schema.json` and the examples in
-   `schemas/examples/valid/`.
+   `schemas/examples/valid/`. Its header is `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1`
+   and `kind: ApiAllowlistCatalog`; any other value (the spec draft's whitelist names or the earlier
+   `gcp-api-allowlist.backstage.io/v1` included) fails validation with a message that names the expected value,
+   and the plugin keeps its last valid catalog.
 2. Tiers: `allowed` (self-service switch), `restricted` (exception request and approval), `forbidden` (locked off),
-   `locked` (enabled by the platform baseline, never toggled here). The content is the platform and security
+   `locked` (enabled by the platform baseline, never toggled here; a `locked` API that is not enabled where it
+   applies is reported as drift `LOCKED_DISABLED`). The content is the platform and security
    teams' decision: stop and ask for it; propose a starting list only from the APIs already enabled.
 3. Add the validation job of `templates/ci/github/` or `templates/ci/gitlab/` to the catalog repository.
 

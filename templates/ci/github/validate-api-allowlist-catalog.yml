@@ -2,6 +2,8 @@
 # instead of leaving the plugin on its last known good catalog. Copy to .github/workflows/ of the catalog repository.
 # Needs no cloud access and no secret. Copy schemas/api-allowlist-catalog.schema.json of the plugin release you run
 # next to the catalog (path below), and update it with the plugin.
+# The catalog starts with `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1` and
+# `kind: ApiAllowlistCatalog`; no other value is accepted.
 # Rules JSON Schema cannot express (each `service` listed once, `dependencies` naming catalog services) are checked by
 # the plugin's loader; the sync status page shows them.
 name: Validate API allowlist catalog

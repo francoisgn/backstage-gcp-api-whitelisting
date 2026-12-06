@@ -1,27 +1,18 @@
 import { z } from 'zod';
 
 /**
- * `apiVersion` of the allowlist catalog (ADR 0004, proposed). The spec's original name is accepted as a deprecated
- * alias, see {@link DEPRECATED_CATALOG_API_VERSION}.
+ * `apiVersion` of the allowlist catalog (ADR 0004, operator decision of 2026-12-06, #30). No other value is read: the
+ * spec's original names are not aliases, and a catalog that uses them fails validation with a message naming this one.
  *
  * @public
  */
-export const CATALOG_API_VERSION = 'gcp-api-allowlist.backstage.io/v1';
-/** @public */
+export const CATALOG_API_VERSION =
+  'gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1';
+/** `kind` of the allowlist catalog (ADR 0004, #30). @public */
 export const CATALOG_KIND = 'ApiAllowlistCatalog';
-/**
- * Deprecated aliases of the spec as received (`docs/spec/gcp-api-allowlist-spec.md` §4.1), read for backward
- * compatibility; the loader reports a `deprecated-alias` warning (ADR 0004, operator decision D6).
- *
- * @public
- */
-export const DEPRECATED_CATALOG_API_VERSION =
-  'gcp-api-whitelist.backstage.io/v1';
-/** @public */
-export const DEPRECATED_CATALOG_KIND = 'ApiWhitelistCatalog';
 
 /**
- * Governance tiers. `locked`: enabled by the platform baseline, never toggled by self-service (ADR 0004, proposed).
+ * Governance tiers. `locked`: enabled by the platform baseline, never toggled by self-service (ADR 0004, #29).
  *
  * @public
  */
@@ -121,15 +112,13 @@ export type CatalogEntry = z.infer<typeof catalogEntrySchema>;
 export const catalogSchema = z
   .strictObject({
     apiVersion: z
-      .enum([CATALOG_API_VERSION, DEPRECATED_CATALOG_API_VERSION])
-      .describe(
-        `"${CATALOG_API_VERSION}"; "${DEPRECATED_CATALOG_API_VERSION}" is a deprecated alias.`,
-      ),
+      .literal(CATALOG_API_VERSION, {
+        error: `apiVersion must be "${CATALOG_API_VERSION}"`,
+      })
+      .describe(`Always "${CATALOG_API_VERSION}".`),
     kind: z
-      .enum([CATALOG_KIND, DEPRECATED_CATALOG_KIND])
-      .describe(
-        `"${CATALOG_KIND}"; "${DEPRECATED_CATALOG_KIND}" is a deprecated alias.`,
-      ),
+      .literal(CATALOG_KIND, { error: `kind must be "${CATALOG_KIND}"` })
+      .describe(`Always "${CATALOG_KIND}".`),
     metadata: z.strictObject({
       name: nonEmpty,
       updatedAt: z

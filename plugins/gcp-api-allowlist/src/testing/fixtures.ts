@@ -16,7 +16,7 @@ export const ID_B = 'proj-b';
 export const ID_C = 'proj-c';
 
 /** A small catalog: every tier, a dependency, a high-cost API (test support, not exported by the package). */
-export const CATALOG_YAML = `apiVersion: gcp-api-allowlist.backstage.io/v1
+export const CATALOG_YAML = `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
 kind: ApiAllowlistCatalog
 metadata:
   name: test

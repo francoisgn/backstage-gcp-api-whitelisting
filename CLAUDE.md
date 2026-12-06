@@ -40,7 +40,7 @@ gcp-core (SUITE.md §4). Public contract for adopters: `schemas/`, `templates/`,
 
 ## Project conventions
 - Genericity (`docs/DECISIONS.md` › `repo.genericity`): no company-specific or hard-coded value.
-- "allowlist" everywhere (D6); "whitelist" only as a README/topic search keyword and the deprecated catalog alias.
+- "allowlist" everywhere (D6); "whitelist" only as a README/topic search keyword (no catalog alias, #30).
 - English everywhere. Schemas: JSON Schema draft 2020-12, backward compatible.
 - Backend: read-only access to Google Cloud; every external write through gcp-core `shadowWrite()`; no secret in
   config examples or logs; New Backend System only.

@@ -28,10 +28,10 @@ whitelisting tool; this project says allowlist. Status: **pre-alpha, LOT-001 in 
 | Without it | With it |
 |---|---|
 | Developers open a ticket for every API, or hold `serviceusage.services.enable` and enable anything | A **switchboard** offers only the APIs the catalog allows, per project and environment |
-| Which APIs are approved lives in a wiki page nobody reads | A **catalog in Git** (`schemas/api-allowlist-catalog.schema.json`), validated in CI, reviewed like code |
+| Which APIs are approved lives in a wiki page nobody reads | A **catalog in Git** (`kind: ApiAllowlistCatalog`, `schemas/api-allowlist-catalog.schema.json`), validated in CI, reviewed like code |
 | API changes are ClickOps, invisible to the IaC | Each change is a **merge or pull request** that patches only the list in your IaC file |
 | Restricted APIs (AI, GPU, data egress) need e-mails and spreadsheets | An **exception queue** with justification, approval, expiry and audit |
-| Nobody knows which projects run forbidden or uncataloged APIs | A scheduled **drift scan**: forbidden enabled, restricted without exception, uncataloged |
+| Nobody knows which projects run forbidden or uncataloged APIs | A scheduled **drift scan**: forbidden enabled, restricted without exception, locked disabled, uncataloged |
 | Compliance and adoption are guessed | **KPIs and CSV exports**: compliance rate, top APIs, lead time to apply |
 
 ## Architecture
