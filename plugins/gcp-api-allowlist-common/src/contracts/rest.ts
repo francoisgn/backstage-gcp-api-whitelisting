@@ -1,0 +1,171 @@
+import { z } from 'zod';
+import type { MergedApiRow } from '../engine/merge';
+import type { ToggleBatchDiff } from '../engine/batch';
+
+// The REST v1 contract of `/api/gcp-api-allowlist/v1` (spec §6.2), shared by the backend router and the frontend
+// client. Request bodies are Zod schemas (validated on the server, reused by the client); responses are types.
+
+/** Longest change reason or exception justification, in characters. @public */
+export const MAX_REASON_LENGTH = 2000;
+
+/**
+ * Body of `POST /v1/projects/:projectId/changes`: the staged toggles of one batch and an optional reason.
+ *
+ * @public
+ */
+export const changeBatchRequestSchema = z.strictObject({
+  toggles: z
+    .array(
+      z.strictObject({
+        service: z.string().min(1).max(255),
+        enable: z.boolean(),
+      }),
+    )
+    .min(1)
+    .max(200),
+  reason: z.string().max(MAX_REASON_LENGTH).optional(),
+});
+
+/** @public */
+export type ChangeBatchRequest = z.infer<typeof changeBatchRequestSchema>;
+
+/**
+ * Body of `POST /v1/projects/:projectId/exceptions`: one restricted API and the justification the catalog's
+ * `approvalGuidance` asks for. A blank justification is refused.
+ *
+ * @public
+ */
+export const exceptionRequestSchema = z.strictObject({
+  service: z.string().min(1).max(255),
+  justification: z.string().trim().min(1).max(MAX_REASON_LENGTH),
+});
+
+/** @public */
+export type ExceptionRequest = z.infer<typeof exceptionRequestSchema>;
+
+/** Status of a stored change request (spec §6.1). @public */
+export const CHANGE_REQUEST_STATUSES = [
+  'PENDING_APPROVAL',
+  'MR_OPEN',
+  'APPLIED',
+  'REJECTED',
+  'FAILED',
+] as const;
+
+/** @public */
+export type ChangeRequestStatus = (typeof CHANGE_REQUEST_STATUSES)[number];
+
+/**
+ * What the change history shows (spec §4.2 item 4): the stored status refined by the GitOps provider.
+ * `PIPELINE_RUNNING` and `UNKNOWN` are read live and never stored; `DRY_RUN` is a request recorded in shadow mode.
+ *
+ * @public
+ */
+export type GitOpsTrackingStatus =
+  | ChangeRequestStatus
+  | 'PIPELINE_RUNNING'
+  | 'UNKNOWN'
+  | 'DRY_RUN';
+
+/** A self-service batch or an exception request, as the REST API returns it. @public */
+export interface ChangeRequestView {
+  id: string;
+  projectId: string;
+  environment?: string;
+  actorEmail: string;
+  kind: 'SELF_SERVICE' | 'EXCEPTION';
+  apisToEnable: string[];
+  apisToDisable: string[];
+  justification?: string;
+  status: ChangeRequestStatus;
+  approvedBy?: string;
+  decisionReason?: string;
+  branch?: string;
+  /** Merge or pull request id at the provider (MR iid, PR number). */
+  mrId?: string;
+  mrUrl?: string;
+  pipelineUrl?: string;
+  itsmTicketKey?: string;
+  itsmTicketUrl?: string;
+  /** Recorded in shadow mode: nothing was sent. */
+  shadow: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A row of `GET /v1/projects/:projectId/history`. @public */
+export interface HistoryItem extends ChangeRequestView {
+  gitopsStatus: GitOpsTrackingStatus;
+}
+
+/** @public */
+export interface HistoryResponse {
+  items: HistoryItem[];
+}
+
+/** A project of the user, as gcp-core scopes it (subset of gcp-core's `ScopedGcpProject`). @public */
+export interface AllowlistProject {
+  projectId: string;
+  displayName: string;
+  environment?: string;
+  accessLevel: 'read' | 'configure' | 'admin';
+}
+
+/**
+ * Per-project counts of the project selector (spec §4.2 item 1). `unreadable`: the reader identity may not list
+ * the project's services; `skipped`: beyond the number of projects summarised in one call.
+ *
+ * @public
+ */
+export type ProjectSummary =
+  | {
+      status: 'ok';
+      enabledCount: number;
+      driftCount: number;
+      pendingCount: number;
+    }
+  | { status: 'unreadable' | 'skipped' | 'error' };
+
+/** @public */
+export interface ProjectListItem extends AllowlistProject {
+  summary?: ProjectSummary;
+}
+
+/** `GET /v1/projects`. @public */
+export interface ProjectsResponse {
+  items: ProjectListItem[];
+  /** Writes are recorded, not sent (SUITE §5): the UI shows a dry-run banner. */
+  shadowMode: boolean;
+}
+
+/** `GET /v1/projects/:projectId/apis` (spec §6.2). @public */
+export type ProjectApisResponse =
+  | {
+      status: 'ok';
+      project: AllowlistProject;
+      canToggle: boolean;
+      catalogLoaded: boolean;
+      rows: MergedApiRow[];
+    }
+  | {
+      status: 'unreadable';
+      project: AllowlistProject;
+      canToggle: false;
+      missingPermission: string;
+    };
+
+/** `POST /v1/projects/:projectId/changes`. @public */
+export interface ChangeSubmitResponse {
+  request: ChangeRequestView;
+  diff: ToggleBatchDiff;
+}
+
+/** `POST /v1/projects/:projectId/exceptions`. @public */
+export interface ExceptionSubmitResponse {
+  request: ChangeRequestView;
+}
+
+/** Error envelope of every route (SUITE §5). @public */
+export interface ApiErrorBody {
+  error: { code: string; message: string; details?: Record<string, unknown> };
+}

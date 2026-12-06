@@ -201,4 +201,31 @@ describe('mergeProjectApis', () => {
 
     expect(row(rows, 'zeta.googleapis.com').drift).toBeUndefined();
   });
+
+  it('marks a pending exception request as awaiting approval without changing the live state', () => {
+    const rows = mergeProjectApis({
+      ...base,
+      enabledServices: ['allowed.googleapis.com'],
+      pending: [
+        {
+          service: 'restricted.googleapis.com',
+          action: 'enable',
+          status: 'PENDING_APPROVAL',
+        },
+        { service: 'allowed.googleapis.com', action: 'disable' },
+      ],
+    });
+
+    expect(row(rows, 'restricted.googleapis.com')).toMatchObject({
+      state: 'DISABLED',
+      action: 'none',
+      reason: 'pending',
+      pendingStatus: 'PENDING_APPROVAL',
+    });
+    expect(row(rows, 'allowed.googleapis.com')).toMatchObject({
+      state: 'PENDING_DISABLE',
+      pendingStatus: 'MR_OPEN',
+    });
+    expect(row(rows, 'devonly.googleapis.com').pendingStatus).toBeUndefined();
+  });
 });

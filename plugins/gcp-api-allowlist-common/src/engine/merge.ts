@@ -15,7 +15,15 @@ import {
 export interface PendingChange {
   service: string;
   action: 'enable' | 'disable';
+  /**
+   * `PENDING_APPROVAL`: an exception request waiting for an admin, nothing in Git yet, so the row keeps its live
+   * state. `MR_OPEN` (default): a merge request is open.
+   */
+  status?: PendingStatus;
 }
+
+/** Status of the open request that blocks a row. @public */
+export type PendingStatus = 'PENDING_APPROVAL' | 'MR_OPEN';
 
 /** @public */
 export type ApiState =
@@ -55,6 +63,8 @@ export interface MergedApiRow {
   action: ApiAction;
   reason?: ApiActionReason;
   drift?: DriftKind;
+  /** Set while an open request covers this API: the switchboard shows it instead of a control. */
+  pendingStatus?: PendingStatus;
   exception?: { expiresAt?: string };
   hint?: 'locked-disabled';
   description?: string;
@@ -118,9 +128,7 @@ function decide(
  */
 export function mergeProjectApis(input: MergeProjectApisInput): MergedApiRow[] {
   const enabled = new Set(input.enabledServices.map(s => s.toLowerCase()));
-  const pending = new Map(
-    input.pending.map(p => [p.service.toLowerCase(), p.action]),
-  );
+  const pending = new Map(input.pending.map(p => [p.service.toLowerCase(), p]));
   const exceptions = new Map(
     input.exceptions
       .filter(e => isExceptionActive(e, input.now))
@@ -130,10 +138,16 @@ export function mergeProjectApis(input: MergeProjectApisInput): MergedApiRow[] {
     classifyDrift(input).map(f => [f.service.toLowerCase(), f.kind]),
   );
 
+  const pendingStatus = (key: string) => {
+    const p = pending.get(key);
+    return p ? { pendingStatus: p.status ?? ('MR_OPEN' as const) } : {};
+  };
+
   const state = (key: string): ApiState => {
     const p = pending.get(key);
-    if (p === 'enable') return 'PENDING_ENABLE';
-    if (p === 'disable') return 'PENDING_DISABLE';
+    if (p && p.status !== 'PENDING_APPROVAL') {
+      return p.action === 'enable' ? 'PENDING_ENABLE' : 'PENDING_DISABLE';
+    }
     return enabled.has(key) ? 'ENABLED' : 'DISABLED';
   };
 
@@ -159,6 +173,7 @@ export function mergeProjectApis(input: MergeProjectApisInput): MergedApiRow[] {
       state: state(key),
       ...decision,
       ...(drift.has(key) ? { drift: drift.get(key) } : {}),
+      ...pendingStatus(key),
       ...(exception && entry.tier === 'restricted'
         ? {
             exception: exception.expiresAt
@@ -195,6 +210,7 @@ export function mergeProjectApis(input: MergeProjectApisInput): MergedApiRow[] {
       action: 'none',
       reason: 'uncataloged',
       ...(drift.has(key) ? { drift: drift.get(key) } : {}),
+      ...pendingStatus(key),
       dependencies: [],
     });
   }
