@@ -68,6 +68,43 @@ describe('gcpApiAllowlistPlugin', () => {
     expect(projects.status).toBe(404);
   });
 
+  it.each([
+    ['the plugin', { shadowMode: true }, { shadowMode: false }],
+    ['gcp-core', { shadowMode: false }, { shadowMode: true }],
+  ])(
+    'keeps shadow mode on when only %s asks for it: either switch is enough, shadow wins',
+    async (_label, allowlist, gcpCore) => {
+      const { server } = await startTestBackend({
+        features: [
+          gcpApiAllowlistPlugin,
+          createServiceFactory({
+            service: coreServices.database,
+            deps: {},
+            factory: () => ({
+              getClient: async () => {
+                throw new Error('no database in this test');
+              },
+            }),
+          }),
+          mockServices.rootConfig.factory({
+            data: {
+              gcpCore,
+              gcpApiAllowlist: {
+                simulated: true,
+                catalog: { source: 'local', filePath: 'catalog.yaml' },
+                ...allowlist,
+              },
+            },
+          }),
+        ],
+      });
+
+      const res = await request(server).get('/api/gcp-api-allowlist/v1/health');
+
+      expect(res.body).toMatchObject({ shadowMode: true });
+    },
+  );
+
   it('logs one warning and still starts when there is no gcpApiAllowlist section', async () => {
     const logger = mockServices.logger.mock();
     await startTestBackend({
