@@ -1,0 +1,170 @@
+import {
+  createSimulatedProjectAccessResolver,
+  createSimulatedServiceUsageClient,
+  ServiceUsageClient,
+} from '@belayline/backstage-plugin-gcp-core-node';
+import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import { testCatalog } from '../database/testFixtures';
+import { createProjectApiReader } from './projectApis';
+
+const PROJECT_A = 'proj-a';
+const PROJECT_B = 'proj-b';
+const PROJECT_HIDDEN = 'proj-hidden';
+
+const USER = { email: 'dev@example.com', userGroups: ['team-a@example.com'] };
+const NOW = new Date('2026-12-06T10:00:00Z');
+
+const projects = createSimulatedProjectAccessResolver({
+  everyoneReads: false,
+  projects: [
+    {
+      projectId: PROJECT_A,
+      displayName: 'Project A',
+      environment: 'dev',
+      labels: {},
+      grants: [{ principal: 'team-a@example.com', level: 'configure' }],
+    },
+    {
+      projectId: PROJECT_B,
+      displayName: 'Project B',
+      environment: 'prod',
+      labels: {},
+      grants: [{ principal: 'team-a@example.com', level: 'read' }],
+    },
+    {
+      projectId: PROJECT_HIDDEN,
+      displayName: 'Hidden',
+      labels: {},
+      grants: [{ principal: 'other@example.com', level: 'admin' }],
+    },
+  ],
+});
+
+function reader(
+  overrides: Partial<{
+    serviceUsage: ServiceUsageClient;
+    pending: Record<
+      string,
+      { apisToEnable: string[]; apisToDisable: string[] }[]
+    >;
+  }> = {},
+) {
+  return createProjectApiReader({
+    projects,
+    serviceUsage:
+      overrides.serviceUsage ??
+      createSimulatedServiceUsageClient({
+        [PROJECT_A]: ['allowed.googleapis.com'],
+        [PROJECT_B]: ['allowed.googleapis.com'],
+      }),
+    catalog: () => testCatalog(),
+    openChanges: async id => overrides.pending?.[id] ?? [],
+    activeExceptions: async () => [],
+    ignoreServices: [],
+    now: () => NOW,
+  });
+}
+
+describe('createProjectApiReader', () => {
+  it('lists only the projects the user can read, sorted by id', async () => {
+    const list = await reader().listProjects(USER);
+    expect(list.map(p => [p.projectId, p.accessLevel])).toEqual([
+      [PROJECT_A, 'configure'],
+      [PROJECT_B, 'read'],
+    ]);
+  });
+
+  it('answers NOT_FOUND for a project outside the user scope (no existence leak)', async () => {
+    await expect(
+      reader().getProjectApis(USER, PROJECT_HIDDEN, { mayToggle: true }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      reader().getProjectApis(USER, 'does-not-exist', { mayToggle: true }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('offers toggles only with configure access and the toggle permission', async () => {
+    const r = reader();
+    const a = await r.getProjectApis(USER, PROJECT_A, { mayToggle: true });
+    const aNoPerm = await r.getProjectApis(USER, PROJECT_A, {
+      mayToggle: false,
+    });
+    const b = await r.getProjectApis(USER, PROJECT_B, { mayToggle: true });
+
+    expect(a.status).toBe('ok');
+    expect(a.canToggle).toBe(true);
+    expect(aNoPerm.canToggle).toBe(false);
+    expect(b.canToggle).toBe(false);
+    if (b.status !== 'ok') throw new Error('expected ok');
+    expect(b.rows.every(row => row.action !== 'toggle')).toBe(true);
+  });
+
+  it('returns every enabled service the client lists (250 services)', async () => {
+    const many = Array.from(
+      { length: 250 },
+      (_, i) => `svc${String(i).padStart(3, '0')}.googleapis.com`,
+    );
+    const result = await reader({
+      serviceUsage: createSimulatedServiceUsageClient({ [PROJECT_A]: many }),
+    }).getProjectApis(USER, PROJECT_A, { mayToggle: true });
+    if (result.status !== 'ok') throw new Error('expected ok');
+    expect(
+      result.rows.filter(row => row.state === 'ENABLED').length,
+    ).toBeGreaterThanOrEqual(250);
+  });
+
+  it('marks the project unreadable on a permission error, with the permission to grant', async () => {
+    const denied: ServiceUsageClient = {
+      ...createSimulatedServiceUsageClient(),
+      listEnabledServices: async () => {
+        throw new GcpCoreError(
+          'FORBIDDEN',
+          'serviceusage list: permission denied',
+        );
+      },
+    };
+    const result = await reader({ serviceUsage: denied }).getProjectApis(
+      USER,
+      PROJECT_A,
+      { mayToggle: true },
+    );
+    expect(result).toMatchObject({
+      status: 'unreadable',
+      missingPermission: 'serviceusage.services.list',
+      canToggle: false,
+    });
+  });
+
+  it('rethrows other upstream errors', async () => {
+    const down: ServiceUsageClient = {
+      ...createSimulatedServiceUsageClient(),
+      listEnabledServices: async () => {
+        throw new GcpCoreError('UPSTREAM_UNAVAILABLE', 'unavailable');
+      },
+    };
+    await expect(
+      reader({ serviceUsage: down }).getProjectApis(USER, PROJECT_A, {
+        mayToggle: true,
+      }),
+    ).rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE' });
+  });
+
+  it('shows open change requests as pending', async () => {
+    const result = await reader({
+      pending: {
+        [PROJECT_A]: [
+          {
+            apisToEnable: ['restricted.googleapis.com'],
+            apisToDisable: ['allowed.googleapis.com'],
+          },
+        ],
+      },
+    }).getProjectApis(USER, PROJECT_A, { mayToggle: true });
+    if (result.status !== 'ok') throw new Error('expected ok');
+    const states = Object.fromEntries(
+      result.rows.map(row => [row.service, row.state]),
+    );
+    expect(states['allowed.googleapis.com']).toBe('PENDING_DISABLE');
+    expect(states['restricted.googleapis.com']).toBe('PENDING_ENABLE');
+  });
+});
