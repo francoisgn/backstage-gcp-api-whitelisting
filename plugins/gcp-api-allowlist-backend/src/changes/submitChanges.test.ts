@@ -25,6 +25,7 @@ import { UnprocessableError } from './errors';
 import {
   ChangeLock,
   changeBranchName,
+  changeDescription,
   createChangeSubmitter,
   fileChangeSummary,
   MAX_AUDIT_DIFF_LENGTH,
@@ -296,6 +297,37 @@ ${many
       'API allowlist: proj-a: +1 / -0 (+allowed.googleapis.com)',
     );
     expect(sent.commitMessage).toBe(sent.title);
+  });
+
+  describe('the environment in the description', () => {
+    const input = {
+      actorEmail: 'dev@example.com',
+      projectId: PROJECT_A,
+      apisToEnable: ['allowed.googleapis.com'],
+      apisToDisable: [],
+      branch: 'backstage/api-allowlist/proj-a/abc',
+    };
+
+    it('names a plain environment', () => {
+      expect(
+        changeDescription({ ...input, environment: 'prod-eu.1' }),
+      ).toContain('Project: `proj-a` (environment `prod-eu.1`)');
+    });
+
+    it.each([
+      ['no environment', undefined],
+      ['an empty environment', ''],
+      ['a quick action', 'dev\n/merge'],
+      ['a mention', 'dev @my-group'],
+      ['a code span break', 'dev` x'],
+    ])('leaves out %s', (_name, environment) => {
+      const text = changeDescription({
+        ...input,
+        ...(environment === undefined ? {} : { environment }),
+      });
+      expect(text).toContain('Project: `proj-a`\n');
+      expect(text).not.toContain('environment');
+    });
   });
 
   it('without a page URL the description names the request branch only', async () => {
