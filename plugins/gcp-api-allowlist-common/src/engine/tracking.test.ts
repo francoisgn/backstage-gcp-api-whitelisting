@@ -1,9 +1,10 @@
-import { trackChangeRequest } from './tracking';
+import { isBatchApplied, trackChangeRequest } from './tracking';
 
 describe('trackChangeRequest', () => {
   it.each([
     ['PENDING_APPROVAL', false, 'PENDING_APPROVAL'],
     ['APPLIED', false, 'APPLIED'],
+    ['MERGED', false, 'MERGED'],
     ['FAILED', false, 'FAILED'],
     ['REJECTED', false, 'REJECTED'],
     ['REJECTED', true, 'DRY_RUN'],
@@ -37,11 +38,12 @@ describe('trackChangeRequest', () => {
     ['open', 'success', 'MR_OPEN', undefined],
     ['open', 'unknown', 'MR_OPEN', undefined],
     ['open', 'failed', 'FAILED', undefined],
-    ['merged', 'running', 'PIPELINE_RUNNING', undefined],
-    ['merged', 'success', 'APPLIED', 'APPLIED'],
-    ['merged', 'failed', 'FAILED', 'FAILED'],
-    ['merged', 'canceled', 'FAILED', 'FAILED'],
-    ['merged', 'unknown', 'UNKNOWN', undefined],
+    // Merged: final and no longer blocking, whatever the pre-merge pipeline said; the apply is not observed here.
+    ['merged', 'running', 'MERGED', 'MERGED'],
+    ['merged', 'success', 'MERGED', 'MERGED'],
+    ['merged', 'failed', 'MERGED', 'MERGED'],
+    ['merged', 'canceled', 'MERGED', 'MERGED'],
+    ['merged', 'unknown', 'MERGED', 'MERGED'],
     ['closed', 'unknown', 'REJECTED', 'REJECTED'],
     ['closed', 'success', 'REJECTED', 'REJECTED'],
   ] as const)(
@@ -56,4 +58,23 @@ describe('trackChangeRequest', () => {
       ).toEqual({ display, ...(persist ? { persist } : {}) });
     },
   );
+});
+
+describe('isBatchApplied', () => {
+  const batch = {
+    apisToEnable: ['a.googleapis.com'],
+    apisToDisable: ['b.googleapis.com'],
+  };
+
+  it.each([
+    [
+      'every enable on, every disable off',
+      ['A.googleapis.com', 'c.googleapis.com'],
+      true,
+    ],
+    ['an enable still off', ['c.googleapis.com'], false],
+    ['a disable still on', ['a.googleapis.com', 'b.googleapis.com'], false],
+  ])('is %s → %s', (_name, enabled, expected) => {
+    expect(isBatchApplied(batch, enabled)).toBe(expected);
+  });
 });
