@@ -85,7 +85,10 @@ The backend needs:
 
 ## Phase 6. Verify
 
-1. `GET /api/gcp-api-allowlist/v1/health` answers `{ "status": "ok" }`.
+1. `GET /api/gcp-api-allowlist/v1/health` answers `"status": "ok"`, with `shadowMode`, the `modes` in use and one code
+   per check. `degraded` names the cause in `checks`: `database: unreachable` (at start; fix it and restart the
+   backend), `catalog: missing` (no catalog synced yet) or `stale` (the last sync was invalid or failed, the last
+   known good one is served), `resolver: failing` (the last gcp-core project access call failed).
 2. An admin runs `POST /api/gcp-api-allowlist/v1/super/catalog/sync` (or waits for `catalog.syncScheduleCron`); then
    `GET /api/gcp-api-allowlist/v1/catalog` shows the entries, the version (a content digest `sha256:…` while the
    gcp-core GitOps provider returns no commit SHA) and the last attempt, with no validation issue.

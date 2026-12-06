@@ -18,14 +18,17 @@ import {
 import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
 import {
   createDatabaseAuditLog,
+  createDatabaseTelemetryRecorder,
   createSimulatedGitOpsProvider,
   createSimulatedItsmHook,
   createUserIdentityResolver,
+  ensureTelemetryTable,
   gcpCoreServiceRef,
   withAdvisoryLock,
 } from '@belayline/backstage-plugin-gcp-core-node';
 import { Router } from 'express';
-import { createCatalogSync } from './catalog/catalogSync';
+import type { Knex } from 'knex';
+import { CatalogSnapshot, createCatalogSync } from './catalog/catalogSync';
 import {
   CatalogSource,
   createGitCatalogSource,
@@ -39,6 +42,17 @@ import { readAllowlistConfig } from './config';
 import { runLockedJob } from './database/jobs';
 import { AUDIT_LOG_TABLE, migrateDatabase } from './database/migrations';
 import { createStores } from './database/stores';
+import {
+  AllowlistHealth,
+  createHealthState,
+  DatabaseCheck,
+  healthReport,
+} from './health/health';
+import {
+  TELEMETRY_TABLE,
+  trackGitOps,
+  trackServiceUsage,
+} from './health/telemetry';
 import { createProjectApiReader } from './projects/projectApis';
 import { createSimulatedCatalogServiceUsage } from './projects/simulatedServiceUsage';
 import { createApiRouter } from './router/router';
@@ -79,9 +93,16 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
       },
       async init(deps) {
         const { httpRouter, config, logger } = deps;
+        // The health route answers from the first moment, whatever fails later (issue #10, #11).
+        let report = async (): Promise<AllowlistHealth> => ({
+          status: 'ok',
+          shadowMode: deps.gcpCore.settings.shadowMode,
+          modes: { plugin: 'unconfigured' },
+          checks: {},
+        });
         const health = Router();
-        health.get('/v1/health', (_req, res) => {
-          res.json({ status: 'ok' });
+        health.get('/v1/health', (_req, res, next) => {
+          report().then(body => res.json(body), next);
         });
         httpRouter.use(health);
         httpRouter.addAuthPolicy({
@@ -97,27 +118,72 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           return;
         }
 
-        deps.permissionsRegistry.addPermissions(gcpApiAllowlistPermissions);
-        const knex = await deps.database.getClient();
-        await migrateDatabase(knex);
-        const stores = createStores(knex);
-        const audit = createDatabaseAuditLog({ knex, table: AUDIT_LOG_TABLE });
         const shadowMode =
           settings.shadowMode || deps.gcpCore.settings.shadowMode;
-        const gitops = settings.simulated
+        const modes: Record<string, string> = {
+          projects: deps.gcpCore.projects.id,
+          serviceUsage: settings.simulated ? 'simulated' : 'gcp-core',
+          gitops: settings.simulated ? 'simulated' : deps.gcpCore.gitops.id,
+          catalog: settings.catalog.source,
+        };
+        const healthState = createHealthState();
+        let database: DatabaseCheck = 'ok';
+        let snapshot: () => Promise<CatalogSnapshot | undefined> = async () =>
+          undefined;
+        report = async () =>
+          healthReport({
+            database,
+            catalog: await snapshot(),
+            resolver: healthState.resolver(),
+            shadowMode,
+            modes,
+          });
+
+        let knex: Knex;
+        try {
+          knex = await deps.database.getClient();
+          await migrateDatabase(knex);
+          await ensureTelemetryTable(knex, TELEMETRY_TABLE);
+        } catch {
+          // No error text: it may carry a host or a user name. The plugin stays up so that the health route says why.
+          database = 'unreachable';
+          logger.error(
+            `${GCP_API_ALLOWLIST_PLUGIN_ID}: the database is unreachable at start; only GET /v1/health is served (degraded) until the backend restarts`,
+          );
+          return;
+        }
+
+        deps.permissionsRegistry.addPermissions(gcpApiAllowlistPermissions);
+        const stores = createStores(knex);
+        const audit = createDatabaseAuditLog({ knex, table: AUDIT_LOG_TABLE });
+        const telemetry = createDatabaseTelemetryRecorder({
+          knex,
+          table: TELEMETRY_TABLE,
+        });
+        const provider = settings.simulated
           ? createSimulatedGitOpsProvider({ shadowMode })
           : deps.gcpCore.gitops;
+        const gitops = trackGitOps(provider, telemetry, 'UX');
         const itsm = settings.simulated
           ? createSimulatedItsmHook()
           : deps.gcpCore.itsm;
 
-        const source = catalogSource(settings, gitops);
+        const source = catalogSource(
+          settings,
+          trackGitOps(provider, telemetry, 'JOB'),
+        );
         const catalogSync = createCatalogSync({
           source,
           store: stores.catalog,
           logger,
         });
         await catalogSync.restore();
+        // Another replica may have synced: read the shared version first (one primary-key read). A failed read is
+        // reported as what is in memory.
+        snapshot = async () => {
+          await catalogSync.refresh().catch(() => undefined);
+          return catalogSync.current();
+        };
         const syncCatalog = () =>
           runLockedJob({
             knex,
@@ -141,13 +207,27 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           },
         });
 
+        await deps.scheduler.scheduleTask({
+          id: `${GCP_API_ALLOWLIST_PLUGIN_ID}-telemetry-purge`,
+          frequency: { hours: 24 },
+          timeout: { minutes: 5 },
+          initialDelay: { minutes: 1 },
+          fn: async () => {
+            await telemetry.purge();
+          },
+        });
+
         const reader = createProjectApiReader({
-          projects: deps.gcpCore.projects,
-          serviceUsage: settings.simulated
-            ? createSimulatedCatalogServiceUsage(
-                () => catalogSync.current().catalog,
-              )
-            : deps.gcpCore.clients.serviceUsage,
+          projects: healthState.trackResolver(deps.gcpCore.projects),
+          serviceUsage: trackServiceUsage(
+            settings.simulated
+              ? createSimulatedCatalogServiceUsage(
+                  () => catalogSync.current().catalog,
+                )
+              : deps.gcpCore.clients.serviceUsage,
+            telemetry,
+            'UX',
+          ),
           catalog: () => catalogSync.current().catalog,
           openChanges: id => stores.changes.listOpen(id),
           activeExceptions: (id, now) => stores.exceptions.listActive(id, now),

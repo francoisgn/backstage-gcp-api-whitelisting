@@ -1,3 +1,7 @@
+import {
+  coreServices,
+  createServiceFactory,
+} from '@backstage/backend-plugin-api';
 import { mockServices, startTestBackend } from '@backstage/backend-test-utils';
 import request from 'supertest';
 import { gcpApiAllowlistPlugin } from './plugin';
@@ -11,7 +15,57 @@ describe('gcpApiAllowlistPlugin', () => {
     const res = await request(server).get('/api/gcp-api-allowlist/v1/health');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ status: 'ok' });
+    expect(res.body).toMatchObject({
+      status: 'ok',
+      modes: { plugin: 'unconfigured' },
+      checks: {},
+    });
+  });
+
+  it('stays up and reports degraded when the database is unreachable at start', async () => {
+    const logger = mockServices.logger.mock();
+    const { server } = await startTestBackend({
+      features: [
+        gcpApiAllowlistPlugin,
+        logger.factory,
+        createServiceFactory({
+          service: coreServices.database,
+          deps: {},
+          factory: () => ({
+            getClient: async () => {
+              throw new Error('connect ECONNREFUSED db.internal.test:5432');
+            },
+          }),
+        }),
+        mockServices.rootConfig.factory({
+          data: {
+            gcpApiAllowlist: {
+              simulated: true,
+              catalog: { source: 'local', filePath: 'catalog.yaml' },
+            },
+          },
+        }),
+      ],
+    });
+
+    const res = await request(server).get('/api/gcp-api-allowlist/v1/health');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      status: 'degraded',
+      checks: { database: 'unreachable' },
+    });
+    expect(JSON.stringify(res.body)).not.toContain('db.internal.test');
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('database is unreachable'),
+    );
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain(
+      'db.internal.test',
+    );
+    const projects = await request(server).get(
+      '/api/gcp-api-allowlist/v1/projects',
+    );
+    expect(projects.status).toBe(404);
   });
 
   it('logs one warning and still starts when there is no gcpApiAllowlist section', async () => {

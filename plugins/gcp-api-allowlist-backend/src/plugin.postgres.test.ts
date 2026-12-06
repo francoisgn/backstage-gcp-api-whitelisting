@@ -60,6 +60,15 @@ describeWithPostgres(
           ],
         });
 
+        const before = await request(server).get(
+          '/api/gcp-api-allowlist/v1/health',
+        );
+        expect(before.body).toMatchObject({
+          status: 'degraded',
+          shadowMode: true,
+          checks: { database: 'ok', catalog: 'missing', resolver: 'unknown' },
+        });
+
         const sync = await request(server).post(
           '/api/gcp-api-allowlist/v1/super/catalog/sync',
         );
@@ -106,6 +115,30 @@ describeWithPostgres(
         );
         expect(history.status).toBe(200);
         expect(history.body.items).toEqual([]);
+
+        const after = await request(server).get(
+          '/api/gcp-api-allowlist/v1/health',
+        );
+        expect(after.body).toMatchObject({
+          status: 'ok',
+          checks: { database: 'ok', catalog: 'ok', resolver: 'ok' },
+        });
+        const calls = await knex('api_call_telemetry').select(
+          'target',
+          'operation',
+          'origin',
+          'outcome',
+        );
+        expect(calls).toEqual(
+          expect.arrayContaining([
+            {
+              target: 'serviceusage',
+              operation: 'services.list',
+              origin: 'UX',
+              outcome: 'ok',
+            },
+          ]),
+        );
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
         await drop();

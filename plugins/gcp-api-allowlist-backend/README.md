@@ -8,7 +8,7 @@ Backend of the GCP API allowlist plugin (New Backend System). Routes under `/api
 
 | Route | Permission | Notes |
 |---|---|---|
-| `GET /v1/health` | none (unauthenticated) | `{ "status": "ok" }` |
+| `GET /v1/health` | none (unauthenticated) | `status` `ok` or `degraded`, `shadowMode`, `modes`, `checks` (codes only) |
 | `GET /v1/catalog` | `gcp.apiallowlist.project.read` | active catalog, version, last sync attempt |
 | `GET /v1/projects` | `gcp.apiallowlist.project.read` | projects where gcp-core grants `read` or higher |
 | `GET /v1/projects/:projectId/apis` | `gcp.apiallowlist.project.read` | switchboard rows; toggles need `.project.toggle` and `configure` |
@@ -27,6 +27,7 @@ answers 404. An invalid payload answers 400 with issue paths and codes, never th
 - `src/projects/`: the live reader (gcp-core access resolver + Service Usage) and the simulated fixture.
 - `src/changes/`: "Apply via GitOps" (patcher, `shadowWrite`, GitOps provider, ITSM hook, audit).
 - `src/router/`: the REST routes and permission checks.
+- `src/health/`: the health report and the outbound call telemetry (`api_call_telemetry`, 10-day purge, SUITE §5).
 
 ## Tests on PostgreSQL 16
 
