@@ -1,0 +1,17 @@
+# Validates the API allowlist catalog in YOUR catalog repository on every merge request (include it from
+# .gitlab-ci.yml). Needs no cloud access and no secret. Copy schemas/api-allowlist-catalog.schema.json of the plugin
+# release you run next to the catalog (path below), and update it with the plugin. Pin the image by digest in your
+# copy (`python:3.12-slim@sha256:<digest>`), as your registry policy requires.
+# Rules JSON Schema cannot express (each `service` listed once, `dependencies` naming catalog services) are checked by
+# the plugin's loader; the sync status page shows them.
+validate-api-allowlist-catalog:
+  stage: test
+  image: python:3.12-slim
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: ["apis/**/*"]
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: ["apis/**/*"]
+  script:
+    - pip install --no-cache-dir 'check-jsonschema==0.29.4'
+    - check-jsonschema --schemafile apis/api-allowlist-catalog.schema.json apis/allowlist.yaml

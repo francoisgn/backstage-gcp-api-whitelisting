@@ -16,19 +16,42 @@ Skills: `/intent`, `/lot-start`, `/lot-finish`, `/local-check`, `/review-round`,
 <!-- harness:end harness -->
 
 ## The project
-<!-- To fill in: what the product does in 3 lines, its modules, what lives where. -->
+Apache-2.0 Backstage plugin for governed, GitOps-driven self-service of Google Cloud APIs (plugin id
+`gcp-api-allowlist`, config root `gcpApiAllowlist`, permissions `gcp.apiallowlist.*`). Four packages (ADR 0001, yarn
+workspace `plugins/*`, scope `@belayline`): `plugins/gcp-api-allowlist` (frontend, new frontend system),
+`plugins/gcp-api-allowlist-backend` (New Backend System), `plugins/gcp-api-allowlist-common` (contracts and pure
+engines) and `plugins/gcp-api-allowlist-node` (patcher contract, extension point, built-in patchers). Depends on
+gcp-core (SUITE.md §4). Public contract for adopters: `schemas/`, `templates/`, `HOW_TO_INTEGRATE.md`,
+`docs/iam-permissions.md`. Status: pre-alpha, built in lots (`docs/LOTS.md`).
 
 ## Build and tests
-<!-- To fill in: exact commands (tests, lint, coverage, build), what works in the Linux container and what
-     needs the Mac, how to replay the CI locally. -->
+- `bash scripts/local-check.sh` (`--quick` for changed paths): replays `.github/workflows/ci.yml` locally
+  (markdownlint, actionlint, JSON validity, README check, diagrams, genericity guard and its tests, harness docs
+  checks, the Node job, `yarn npm audit`). A missing tool gives INCOMPLETE, never green.
+- Node `^24.15.0 || ^26.13.0`; from the root:
+  `yarn install --immutable && yarn tsc && yarn lint && yarn test --coverage && yarn build && yarn check:generated`.
+  `yarn test` runs every package's tests (check the count, 0 tests is not green).
+- Store tests need PostgreSQL 16: start a throwaway cluster (`initdb`, `pg_ctl -o "-p <port> -k <dir>"`) and export
+  `GCP_API_ALLOWLIST_TEST_PG` (see `plugins/gcp-api-allowlist-backend/README.md`); without it they are skipped and
+  the summary says so.
+- `yarn schemas:generate` rewrites `schemas/*.schema.json` from the Zod contract; `yarn check:generated` fails when
+  they are stale.
+- Linux container is enough; nothing here needs a Mac.
 
 ## Project conventions
-<!-- To fill in: design system, sourced business rules, persistence. What replaces the harness goes in the
-     "Harness overrides" section of AGENTS.md, with its reason. -->
+- Genericity (`docs/DECISIONS.md` › `repo.genericity`): no company-specific or hard-coded value.
+- "allowlist" everywhere (D6); "whitelist" only as a README/topic search keyword and the deprecated catalog alias.
+- English everywhere. Schemas: JSON Schema draft 2020-12, backward compatible.
+- Backend: read-only access to Google Cloud; every external write through gcp-core `shadowWrite()`; no secret in
+  config examples or logs; New Backend System only.
+- Adopter CI templates: actions pinned by SHA, least privilege, workload identity federation, no long-lived key.
+- A change to a schema, a template or the playbook updates `HOW_TO_INTEGRATE.md` in the same PR.
 
 ## Branches and CI
-<!-- To fill in: branch model chosen (see BRANCHING-RELEASE.md: A develop → beta → master, or B a single
-     integration branch), protected branches (also in .harness/config.json), CI specifics. -->
+Model B: a single integration and default branch, `master`, protected. Branches `<type>/<short-name>` with type in
+lot, fix, feat, chore, docs. CI: `.github/workflows/ci.yml` (project checks, nothing on a draft) and
+`.github/workflows/harness.yml` (labels, hygiene, settings, docs, security, flow dashboard).
 
 ## Project-specific labels
-<!-- To fill in: labels added in .github/labels.local.json (e.g. `area: …`, `type: lot`) and when to set them. -->
+In `.github/labels.local.json`: `area: frontend`, `area: backend`, `area: engines`, `area: schemas`,
+`area: templates`, `area: docs`, `area: ci` (one per issue, by the code touched) and `fork-change`.

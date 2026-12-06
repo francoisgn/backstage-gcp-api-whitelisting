@@ -1,0 +1,32 @@
+# Validates the API allowlist catalog in YOUR catalog repository on every pull request, so that a typo fails in CI
+# instead of leaving the plugin on its last known good catalog. Copy to .github/workflows/ of the catalog repository.
+# Needs no cloud access and no secret. Copy schemas/api-allowlist-catalog.schema.json of the plugin release you run
+# next to the catalog (path below), and update it with the plugin.
+# Rules JSON Schema cannot express (each `service` listed once, `dependencies` naming catalog services) are checked by
+# the plugin's loader; the sync status page shows them.
+name: Validate API allowlist catalog
+
+on:
+  pull_request:
+    paths: ['apis/**']
+  push:
+    branches: [main]
+    paths: ['apis/**']
+
+permissions: {}
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # check-jsonschema reads YAML instances and draft 2020-12 schemas. Pin the version you reviewed.
+      - name: Validate against the JSON Schema
+        run: |
+          python3 -m pip install --user 'check-jsonschema==0.29.4'
+          python3 -m check_jsonschema --schemafile apis/api-allowlist-catalog.schema.json apis/allowlist.yaml

@@ -1,0 +1,89 @@
+# How to integrate the GCP API allowlist plugin into your Backstage
+
+This playbook is written for a coding agent (or a human) installing the plugin in an organisation it does not know.
+Follow it in order. Every step lists what to **stop and ask** the operator about: never guess a project id, a
+service account, a permission, a repository or a ticket project. Never write a credential in a file, a PR or a log.
+
+> Status: pre-alpha. The backend core (LOT-001) and the self-service UI (LOT-002) are being built
+> ([docs/LOTS.md](docs/LOTS.md)); until they ship, phases 5 and 6 cannot be completed. Shadow mode is the default.
+
+## Overview
+
+| Phase | Outcome |
+|---|---|
+| 0. Prerequisites | You know what you need before you start |
+| 1. Inspect | The facts of the target: Backstage, gcp-core, projects, IaC layout, Git, ITSM |
+| 2. Write the catalog | A valid allowlist catalog in the organisation's Git repository |
+| 3. Configure | `gcpApiAllowlist` in the organisation's app-config, shadow mode on |
+| 4. IAM | The backend identity can list enabled services, nothing more |
+| 5. Wire | Backend and frontend packages installed |
+| 6. Verify | Dry run in shadow mode, then the first real request |
+| 7. Report upstream | Every gap found is an upstream issue |
+
+## Phase 0. Prerequisites
+
+- Backstage on the **New Backend System**, release compatible with `backstage.json` of this repository (1.57.4).
+- gcp-core installed and configured (its own `HOW_TO_INTEGRATE.md`): project access resolver, GitOps provider and
+  ITSM hook. This plugin has no Git or ITSM credentials of its own.
+- PostgreSQL as the Backstage database (SQLite is not supported).
+- Stop and ask if any is missing: who owns the Backstage instance, and who can approve IAM changes.
+
+## Phase 1. Inspect
+
+1. **Backstage**: read `backstage.json` and `packages/backend/src/index.ts`. Stop and ask if the backend still uses
+   the legacy `createRouter` wiring: the plugin does not support it.
+2. **gcp-core**: confirm the backend adds `@belayline/backstage-plugin-gcp-core-backend` or provides the
+   `gcpCoreServiceRef`; read its configuration to learn which projects a user can access and at which level
+   (`read`, `configure`). Stop and ask which access level maps to "may toggle APIs".
+3. **Projects in scope**: the folder or project list the plugin will scan. Stop and ask; never enumerate the
+   organisation on your own.
+4. **IaC layout**: in the IaC repository, find the file that lists each project's enabled APIs. Record the path
+   pattern (with `{projectId}` and `{environment}`), the format (Terraform `.tfvars`, YAML, JSON) and the list's
+   name. If no built-in patcher fits (`tfvars-list`, `yaml-list`, `json-list`), stop: a custom patcher is a backend
+   module (`templates/backend-wiring.ts`), and the gap is reported upstream first (Phase 7).
+5. **Git and pipeline**: which branch receives requests, whether the pipeline applies on merge, whether auto-merge
+   is allowed for the `allowed` tier. Stop and ask before enabling `autoMergeAllowedTier`.
+6. **ITSM**: whether changes are recorded (Jira Data Center or Cloud, issues, webhook) and in which project.
+
+## Phase 2. Write the catalog
+
+1. Create the catalog file in the organisation's catalog repository (not in this one), for example
+   `apis/allowlist.yaml`, following `schemas/api-allowlist-catalog.schema.json` and the examples in
+   `schemas/examples/valid/`.
+2. Tiers: `allowed` (self-service switch), `restricted` (exception request and approval), `forbidden` (locked off),
+   `locked` (enabled by the platform baseline, never toggled here). The content is the platform and security
+   teams' decision: stop and ask for it; propose a starting list only from the APIs already enabled.
+3. Add the validation job of `templates/ci/github/` or `templates/ci/gitlab/` to the catalog repository.
+
+## Phase 3. Configure
+
+Copy `templates/app-config.example.yaml` into the organisation's app-config and replace every placeholder. Keep
+`shadowMode: true`. Git and ITSM credentials live in gcp-core's configuration as `${VAR}` references.
+
+## Phase 4. IAM
+
+Apply `templates/terraform/main.tf` (or the equivalent in the organisation's IaC) for the backend identity, on the
+folder or projects of Phase 1. The only Google permission is `serviceusage.services.list`
+([docs/iam-permissions.md](docs/iam-permissions.md)). Stop and ask who applies it; never grant it yourself with a
+personal account.
+
+## Phase 5. Wire
+
+Add the packages to the backend and the app (`templates/backend-wiring.ts`, `templates/frontend-wiring.tsx`), then
+grant the permissions `gcp.apiallowlist.project.read`, `gcp.apiallowlist.project.toggle` and
+`gcp.apiallowlist.admin.manage` in the organisation's permission policy. Stop and ask who is an admin.
+
+## Phase 6. Verify
+
+1. `GET /api/gcp-api-allowlist/v1/health` answers `{ "status": "ok" }`.
+2. The catalog sync status shows the commit and the counts per tier, with no validation error.
+3. In shadow mode, stage a toggle on a test project and apply: the audit log shows `shadow_skip` with the exact diff
+   that would have been committed. Review the diff with the IaC owner.
+4. Only then set `shadowMode: false` (an operator decision) and repeat with one real request.
+
+## Phase 7. Report upstream
+
+**Upstream first** (SUITE.md §7): every problem, missing hook or hard-coded value found while integrating is reported
+in this repository (Fork change, bug or feature form) **before** any local patch, without any organisation-specific
+detail. A local patch without an upstream issue is a defect of the integration. See [AGENTS.md](AGENTS.md) ›
+Working in a fork.

@@ -11,5 +11,26 @@ Newest first. Scope key: short and stable (`children.max`, `merge.policy`). One 
 `in force`, `replaced by <date>` or `lifted <date>`. Not here: architecture decisions (`docs/adr/`) and one-off
 answers that are not standing rules.
 
+The suite decisions D1–D12 are defined in
+[SUITE.md](https://github.com/francoisgn/backstage-gcp-core-specs/blob/master/docs/suite/SUITE.md); only those that
+bind this repository are recorded here.
+
 | Date | Scope key | Decision | Source | Status |
 |---|---|---|---|---|
+| 2026-12-06 | `naming.allowlist` | D6: "allowlist" everywhere in code, UI and docs (plugin id `gcp-api-allowlist`, config root `gcpApiAllowlist`, permissions `gcp.apiallowlist.*`); "whitelist" stays only as a search keyword (README, topics) and as a backward-compatible catalog alias. | Operator, session of 2026-12-06 | in force |
+| 2026-12-06 | `upstream.issues` | Q8: forks and adopters report upstream first; `Upstream issues: ask` (the agent drafts, the owner approves). | Operator, session of 2026-12-06 (SUITE.md §7) | in force |
+| 2026-12-06 | `adopter.kit` | D12: the repository ships `HOW_TO_INTEGRATE.md`, `templates/` (config, wiring, Terraform IAM, GitLab and GitHub CI) and `docs/iam-permissions.md` as a public contract, Jira Data Center and Cloud, GitLab and GitHub. | Operator, session of 2026-12-06 (SUITE.md §6) | in force |
+| 2026-12-06 | `npm.publication` | D5: until npm publication, gcp-core packages are consumed as a Yarn git dependency pinned to a commit; a bump is a normal PR. | Operator, session of 2026-12-06 (SUITE.md §2) | in force |
+| 2026-12-06 | `npm.scope` | D4: packages are published under the `@belayline` scope (`@belayline/backstage-plugin-gcp-api-allowlist`, `-backend`, `-common`, `-node`). | Operator, session of 2026-12-06 (SUITE.md §2) | in force |
+| 2026-12-06 | `core.shape` | D2: the shared foundation gcp-core is a service (`gcpCoreServiceRef`), not a plugin; this plugin uses its project resolver, Service Usage client, GitOps provider, ITSM hook and helpers. | Operator, session of 2026-12-06 (SUITE.md §4) | in force |
+| 2026-12-06 | `repo.genericity` | No company-specific value in the repository; everything is configuration with a neutral default or a placeholder, overridden by the adopter's YAML in GitOps. | Operator, session of 2026-12-06 (SUITE.md hard rules) | in force |
+
+## Proposed, awaiting the operator
+
+Deviations from the spec that an agent proposes (each with its ADR and a `status: needs-decision` issue). They do not
+bind until the operator accepts them; the accepted one moves to the table above as `in force`. Kept outside the
+table because `.harness/scripts/decisions-check.py` knows no `proposed` status.
+
+- 2026-12-06 · `patcher.json-path` · The `json-list` patcher takes a dotted path of object keys, not a full JSONPath (spec §2 names `json-path`, §5 `json-list`); ADR 0005. Source: Agent proposal, 2026-12-06. Status: proposed.
+- 2026-12-06 · `catalog.api-version` · The catalog is `apiVersion: gcp-api-allowlist.backstage.io/v1`, `kind: ApiAllowlistCatalog`; the spec's whitelist names are read as deprecated aliases; ADR 0004. Source: Agent proposal, 2026-12-06. Status: proposed.
+- 2026-12-06 · `catalog.tiers` · The catalog has four tiers, `allowed`, `restricted`, `forbidden` and `locked` (enabled by the platform baseline, never toggled by self-service); ADR 0004. Source: Agent proposal, 2026-12-06 (spec §4.1 uses `locked` outside its enum). Status: proposed.
