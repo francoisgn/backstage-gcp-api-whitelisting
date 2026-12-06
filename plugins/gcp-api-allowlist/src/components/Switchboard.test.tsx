@@ -1,0 +1,203 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { diffToggleBatch } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+import { rows } from '../testing/fixtures';
+import { Switchboard } from './Switchboard';
+
+function renderBoard(props: Partial<Parameters<typeof Switchboard>[0]> = {}) {
+  const onStage = jest.fn();
+  const onRequestException = jest.fn();
+  render(
+    <Switchboard
+      rows={rows()}
+      staged={{}}
+      warnings={[]}
+      onStage={onStage}
+      onRequestException={onRequestException}
+      {...props}
+    />,
+  );
+  return { onStage, onRequestException };
+}
+
+const rowOf = (name: string) =>
+  screen.getByRole('row', { name: new RegExp(name) });
+
+describe('Switchboard', () => {
+  it('groups the APIs by category, uncataloged APIs last', () => {
+    renderBoard();
+    expect(
+      screen.getAllByRole('heading', { level: 3 }).map(h => h.textContent),
+    ).toEqual([
+      'AI & Machine Learning',
+      'Compute',
+      'Core Platform',
+      'Data & Analytics',
+      'Uncataloged',
+    ]);
+  });
+
+  it('offers a switch for an allowed API and stages the opposite state', () => {
+    const { onStage } = renderBoard();
+    const toggle = screen.getByRole('switch', { name: 'BigQuery API' });
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    expect(onStage).toHaveBeenCalledWith('bigquery.googleapis.com', false);
+    fireEvent.click(screen.getByRole('switch', { name: 'Compute Engine API' }));
+    expect(onStage).toHaveBeenCalledWith('compute.googleapis.com', true);
+  });
+
+  it('shows a staged toggle in its new position and unstages it when clicked again', () => {
+    const { onStage } = renderBoard({
+      staged: { 'compute.googleapis.com': true },
+    });
+    const toggle = screen.getByRole('switch', { name: 'Compute Engine API' });
+    expect(toggle).toBeChecked();
+    expect(
+      within(rowOf('Compute Engine API')).getByText('staged'),
+    ).toBeVisible();
+    fireEvent.click(toggle);
+    expect(onStage).toHaveBeenCalledWith('compute.googleapis.com', undefined);
+  });
+
+  it('disables the switch with an explanation when the user has read access only', () => {
+    renderBoard({ rows: rows({ canToggle: false }) });
+    const toggle = screen.getByRole('switch', { name: 'BigQuery API' });
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveAttribute(
+      'title',
+      expect.stringContaining('read access'),
+    );
+  });
+
+  it('offers "Request exception" for a restricted API', () => {
+    const { onRequestException } = renderBoard();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Request exception: Vertex AI API' }),
+    );
+    expect(onRequestException).toHaveBeenCalledWith(
+      expect.objectContaining({ service: 'aiplatform.googleapis.com' }),
+    );
+    expect(
+      screen.queryByRole('switch', { name: 'Vertex AI API' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('locks a forbidden API off and a locked API on, with explanations', () => {
+    renderBoard();
+    const forbidden = within(rowOf('Dataflow API')).getByText('Locked off');
+    expect(forbidden).toHaveAttribute(
+      'title',
+      expect.stringContaining('forbidden'),
+    );
+    const locked = within(rowOf('Cloud Resource Manager')).getByText(
+      'Locked on',
+    );
+    expect(locked).toHaveAttribute(
+      'title',
+      expect.stringContaining('platform baseline'),
+    );
+    expect(
+      screen.queryByRole('switch', { name: 'Dataflow API' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('flags an enabled API absent from the catalog as UNCATALOGED / DRIFT', () => {
+    renderBoard();
+    expect(
+      within(rowOf('legacy.example.com')).getByText('UNCATALOGED / DRIFT'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the pending request instead of a control', () => {
+    renderBoard({
+      rows: rows({
+        pending: [
+          {
+            service: 'aiplatform.googleapis.com',
+            action: 'enable',
+            status: 'PENDING_APPROVAL',
+          },
+          { service: 'compute.googleapis.com', action: 'enable' },
+        ],
+      }),
+    });
+    expect(
+      within(rowOf('Vertex AI API')).getByText('PENDING_APPROVAL'),
+    ).toBeInTheDocument();
+    expect(
+      within(rowOf('Vertex AI API')).getByRole('button', {
+        name: 'Request exception: Vertex AI API',
+      }),
+    ).toBeDisabled();
+    expect(
+      within(rowOf('Compute Engine API')).getByText('Pending MR'),
+    ).toBeInTheDocument();
+  });
+
+  it('filters by instant search on the service and the display name', () => {
+    renderBoard();
+    fireEvent.change(screen.getByLabelText('Search'), {
+      target: { value: 'STORAGE' },
+    });
+    expect(
+      screen.getAllByRole('row').map(r => r.getAttribute('data-service')),
+    ).toEqual(['bigquerystorage.googleapis.com']);
+    fireEvent.change(screen.getByLabelText('Search'), {
+      target: { value: 'aiplatform' },
+    });
+    expect(screen.getByRole('row', { name: /Vertex AI API/ })).toBeVisible();
+  });
+
+  it.each([
+    ['Tier', 'forbidden', ['dataflow.googleapis.com']],
+    ['Tier', 'uncataloged', ['legacy.example.com']],
+    [
+      'State',
+      'ENABLED',
+      [
+        'cloudresourcemanager.googleapis.com',
+        'bigquery.googleapis.com',
+        'bigquerystorage.googleapis.com',
+        'legacy.example.com',
+      ],
+    ],
+    [
+      'Cost impact',
+      'high',
+      ['aiplatform.googleapis.com', 'compute.googleapis.com'],
+    ],
+  ])('filters by %s = %s', (label, value, expected) => {
+    renderBoard();
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    expect(
+      screen.getAllByRole('row').map(r => r.getAttribute('data-service')),
+    ).toEqual(expected);
+  });
+
+  it('says so when no API matches the filters', () => {
+    renderBoard();
+    fireEvent.change(screen.getByLabelText('Search'), {
+      target: { value: 'nothing-matches' },
+    });
+    expect(screen.getByRole('note')).toHaveTextContent('No API matches');
+  });
+
+  it('warns on the row before a disable when dependents stay enabled, and on a high-impact enable', () => {
+    const board = rows();
+    const staged = {
+      'bigquery.googleapis.com': false,
+      'compute.googleapis.com': true,
+    };
+    const diff = diffToggleBatch(
+      board,
+      Object.entries(staged).map(([service, enable]) => ({ service, enable })),
+    );
+    renderBoard({ rows: board, staged, warnings: diff.warnings });
+    expect(within(rowOf('BigQuery API')).getByRole('alert')).toHaveTextContent(
+      'Still needed by bigquerystorage.googleapis.com',
+    );
+    expect(
+      within(rowOf('Compute Engine API')).getByRole('alert'),
+    ).toHaveTextContent('High cost impact');
+  });
+});

@@ -1,0 +1,150 @@
+import { createApiRef } from '@backstage/core-plugin-api';
+import {
+  ApiErrorBody,
+  ChangeBatchRequest,
+  changeBatchRequestSchema,
+  ChangeSubmitResponse,
+  ExceptionRequest,
+  exceptionRequestSchema,
+  ExceptionSubmitResponse,
+  GCP_API_ALLOWLIST_PLUGIN_ID,
+  HistoryResponse,
+  ProjectApisResponse,
+  ProjectsResponse,
+} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+
+/**
+ * Client of the REST v1 API of the backend (`/api/gcp-api-allowlist/v1`, spec §6.2).
+ *
+ * @public
+ */
+export interface GcpApiAllowlistApi {
+  listProjects(): Promise<ProjectsResponse>;
+  getProjectApis(projectId: string): Promise<ProjectApisResponse>;
+  submitChanges(
+    projectId: string,
+    batch: ChangeBatchRequest,
+  ): Promise<ChangeSubmitResponse>;
+  requestException(
+    projectId: string,
+    request: ExceptionRequest,
+  ): Promise<ExceptionSubmitResponse>;
+  getHistory(projectId: string): Promise<HistoryResponse>;
+}
+
+/**
+ * API reference of the allowlist client, usable from the new frontend system and from the legacy one.
+ *
+ * @public
+ */
+export const gcpApiAllowlistApiRef = createApiRef<GcpApiAllowlistApi>({
+  id: 'plugin.gcp-api-allowlist.api',
+});
+
+/**
+ * An error answered by the backend (`{ error: { code, message, details? } }`, SUITE §5), or `UNAVAILABLE` when
+ * the answer is not one (backend not installed, proxy error).
+ *
+ * @public
+ */
+export class AllowlistApiError extends Error {
+  readonly name = 'AllowlistApiError';
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status?: number,
+    readonly details?: Record<string, unknown>,
+  ) {
+    super(message);
+  }
+}
+
+/** @public */
+export interface AllowlistClientDeps {
+  discoveryApi: { getBaseUrl(pluginId: string): Promise<string> };
+  fetchApi: { fetch: typeof fetch };
+}
+
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
+
+/**
+ * REST client through Backstage discovery and the authenticated fetch. Request bodies are validated with the
+ * contract's Zod schemas before they leave the browser; the backend validates them again.
+ *
+ * @public
+ */
+export class GcpApiAllowlistClient implements GcpApiAllowlistApi {
+  constructor(private readonly deps: AllowlistClientDeps) {}
+
+  listProjects(): Promise<ProjectsResponse> {
+    return this.call('/projects');
+  }
+
+  getProjectApis(projectId: string): Promise<ProjectApisResponse> {
+    return this.call(`/projects/${encodeURIComponent(projectId)}/apis`);
+  }
+
+  submitChanges(
+    projectId: string,
+    batch: ChangeBatchRequest,
+  ): Promise<ChangeSubmitResponse> {
+    const body = changeBatchRequestSchema.safeParse(batch);
+    if (!body.success) return invalid();
+    return this.call(`/projects/${encodeURIComponent(projectId)}/changes`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body.data),
+    });
+  }
+
+  requestException(
+    projectId: string,
+    request: ExceptionRequest,
+  ): Promise<ExceptionSubmitResponse> {
+    const body = exceptionRequestSchema.safeParse(request);
+    if (!body.success) return invalid();
+    return this.call(`/projects/${encodeURIComponent(projectId)}/exceptions`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body.data),
+    });
+  }
+
+  getHistory(projectId: string): Promise<HistoryResponse> {
+    return this.call(`/projects/${encodeURIComponent(projectId)}/history`);
+  }
+
+  private async call<T>(path: string, init?: RequestInit): Promise<T> {
+    const base = await this.deps.discoveryApi.getBaseUrl(
+      GCP_API_ALLOWLIST_PLUGIN_ID,
+    );
+    const res = await this.deps.fetchApi.fetch(`${base}/v1${path}`, init);
+    let body: unknown;
+    try {
+      body = await res.json();
+    } catch {
+      body = undefined;
+    }
+    if (res.ok) return body as T;
+    const error = (body as Partial<ApiErrorBody> | undefined)?.error;
+    if (error && typeof error.code === 'string') {
+      throw new AllowlistApiError(
+        error.code,
+        error.message ?? error.code,
+        res.status,
+        error.details,
+      );
+    }
+    throw new AllowlistApiError(
+      'UNAVAILABLE',
+      `the allowlist backend answered HTTP ${res.status}`,
+      res.status,
+    );
+  }
+}
+
+function invalid(): Promise<never> {
+  return Promise.reject(
+    new AllowlistApiError('INVALID_REQUEST', 'the request is not valid'),
+  );
+}

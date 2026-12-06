@@ -1,0 +1,325 @@
+import { useMemo, useState } from 'react';
+import type {
+  ApiActionReason,
+  BatchWarning,
+  MergedApiRow,
+} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+import {
+  EmptyState,
+  StatusChip,
+} from '@belayline/backstage-plugin-gcp-core-react';
+import { httpsUrl, MUTED } from './shared';
+
+/** Staged toggles: service → wanted state. A service absent from the map is unchanged. */
+export type StagedToggles = Record<string, boolean>;
+
+const UNCATALOGED = 'Uncataloged';
+
+/** Why a control is disabled, as a tooltip (spec §4.2 item 2). */
+const REASON_TEXT: Record<ApiActionReason, string> = {
+  'read-only':
+    'You have read access only on this project: changes need configure access and the toggle permission.',
+  pending: 'A request for this API is already open.',
+  'environment-not-allowed':
+    'The catalog does not allow this API in the environment of this project.',
+  restricted: 'Restricted: request an exception.',
+  forbidden: 'This API is forbidden by the catalog: it cannot be enabled.',
+  locked:
+    'This API is part of the platform baseline: it is always enabled and cannot be disabled here.',
+  uncataloged: 'This API is not in the catalog.',
+};
+
+/** One line per warning of the batch engine, as the row and the review dialog show it. */
+export function warningText(warning: BatchWarning): string {
+  switch (warning.code) {
+    case 'dependents-enabled':
+      return `Still needed by ${(warning.services ?? []).join(', ')}`;
+    case 'missing-dependencies':
+      return `Needs ${(warning.services ?? []).join(
+        ', ',
+      )} (not added automatically)`;
+    case 'high-cost':
+    default:
+      return 'High cost impact';
+  }
+}
+
+const isEnabled = (row: MergedApiRow) =>
+  row.state === 'ENABLED' || row.state === 'PENDING_ENABLE';
+
+function Control(props: {
+  row: MergedApiRow;
+  staged?: boolean;
+  onStage: (service: string, enable: boolean | undefined) => void;
+  onRequestException: (row: MergedApiRow) => void;
+}) {
+  const { row } = props;
+  const why = row.reason ? REASON_TEXT[row.reason] : undefined;
+  if (row.tier === 'forbidden') {
+    return <span title={REASON_TEXT.forbidden}>Locked off</span>;
+  }
+  if (row.tier === 'locked') {
+    return (
+      <span
+        title={
+          row.hint === 'locked-disabled'
+            ? `${REASON_TEXT.locked} It is disabled on this project: ask the platform team.`
+            : REASON_TEXT.locked
+        }
+      >
+        Locked on
+      </span>
+    );
+  }
+  if (row.tier === 'uncataloged') {
+    return null;
+  }
+  if (row.tier === 'restricted') {
+    const enabled = isEnabled(row);
+    if (enabled && row.action !== 'request-exception') {
+      return (
+        <span title="Restricted API enabled on this project (approved exception or drift); changes go through an admin.">
+          Enabled{row.exception ? ' (exception)' : ''}
+        </span>
+      );
+    }
+    return (
+      <button
+        type="button"
+        disabled={row.action !== 'request-exception'}
+        title={row.action === 'request-exception' ? row.approvalGuidance : why}
+        aria-label={`Request exception: ${row.displayName}`}
+        onClick={() => props.onRequestException(row)}
+      >
+        Request exception
+      </button>
+    );
+  }
+  const live = isEnabled(row);
+  const checked = props.staged ?? live;
+  return (
+    <input
+      type="checkbox"
+      role="switch"
+      aria-label={row.displayName}
+      checked={checked}
+      aria-checked={checked}
+      disabled={row.action !== 'toggle'}
+      title={row.action === 'toggle' ? undefined : why}
+      onChange={() =>
+        props.onStage(
+          row.service,
+          props.staged === undefined ? !live : undefined,
+        )
+      }
+    />
+  );
+}
+
+function PendingChip(props: { row: MergedApiRow }) {
+  if (!props.row.pendingStatus) return null;
+  return props.row.pendingStatus === 'PENDING_APPROVAL' ? (
+    <StatusChip status="amber" label="PENDING_APPROVAL" />
+  ) : (
+    <StatusChip status="amber" label="Pending MR" />
+  );
+}
+
+interface Filters {
+  search: string;
+  tier: string;
+  state: string;
+  cost: string;
+}
+
+function matches(row: MergedApiRow, f: Filters): boolean {
+  const q = f.search.trim().toLowerCase();
+  if (
+    q &&
+    !row.service.toLowerCase().includes(q) &&
+    !row.displayName.toLowerCase().includes(q)
+  ) {
+    return false;
+  }
+  if (f.tier && row.tier !== f.tier) return false;
+  if (f.state && row.state !== f.state) return false;
+  if (f.cost && row.costImpact !== f.cost) return false;
+  return true;
+}
+
+function Select(props: {
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label style={{ display: 'flex', flexDirection: 'column' }}>
+      {props.label}
+      <select
+        value={props.value}
+        onChange={e => props.onChange(e.target.value)}
+      >
+        <option value="">All</option>
+        {props.options.map(o => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/**
+ * The categorized switchboard (spec §4.2 item 2): a switch for `allowed`, "Request exception" for `restricted`,
+ * locked off for `forbidden`, locked on for `locked`, `UNCATALOGED / DRIFT` for an enabled API absent from the
+ * catalog. Staged toggles show in their new position; dependency and cost warnings show on the row.
+ */
+export function Switchboard(props: {
+  rows: MergedApiRow[];
+  staged: StagedToggles;
+  warnings: BatchWarning[];
+  onStage: (service: string, enable: boolean | undefined) => void;
+  onRequestException: (row: MergedApiRow) => void;
+}) {
+  const [filters, setFilters] = useState<Filters>({
+    search: '',
+    tier: '',
+    state: '',
+    cost: '',
+  });
+  const set = (key: keyof Filters) => (value: string) =>
+    setFilters(f => ({ ...f, [key]: value }));
+
+  const groups = useMemo(() => {
+    const byCategory = new Map<string, MergedApiRow[]>();
+    for (const row of props.rows.filter(r => matches(r, filters))) {
+      const category = row.tier === 'uncataloged' ? UNCATALOGED : row.category;
+      byCategory.set(category, [...(byCategory.get(category) ?? []), row]);
+    }
+    return [...byCategory.entries()];
+  }, [props.rows, filters]);
+
+  const warningsOf = (service: string) =>
+    props.warnings.filter(w => w.service === service);
+
+  return (
+    <div>
+      <div
+        style={{ display: 'flex', gap: 12, flexWrap: 'wrap', margin: '8px 0' }}
+      >
+        <label style={{ display: 'flex', flexDirection: 'column' }}>
+          Search
+          <input
+            type="search"
+            value={filters.search}
+            onChange={e => set('search')(e.target.value)}
+          />
+        </label>
+        <Select
+          label="Tier"
+          value={filters.tier}
+          options={[
+            'allowed',
+            'restricted',
+            'forbidden',
+            'locked',
+            'uncataloged',
+          ]}
+          onChange={set('tier')}
+        />
+        <Select
+          label="State"
+          value={filters.state}
+          options={['ENABLED', 'DISABLED', 'PENDING_ENABLE', 'PENDING_DISABLE']}
+          onChange={set('state')}
+        />
+        <Select
+          label="Cost impact"
+          value={filters.cost}
+          options={['low', 'medium', 'high']}
+          onChange={set('cost')}
+        />
+      </div>
+      {groups.length === 0 && (
+        <EmptyState
+          title="No API matches the filters"
+          description="Clear the search or a filter to see more APIs."
+        />
+      )}
+      {groups.map(([category, rows]) => (
+        <section key={category}>
+          <h3>{category}</h3>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <tbody>
+              {rows.map(row => {
+                const staged = props.staged[row.service];
+                const docs = httpsUrl(row.docsUrl);
+                const rowWarnings = warningsOf(row.service);
+                return (
+                  <tr
+                    key={row.service}
+                    data-service={row.service}
+                    style={{ borderBottom: `1px solid ${MUTED}` }}
+                  >
+                    <td>
+                      <div>
+                        <strong>{row.displayName}</strong>{' '}
+                        {row.displayName !== row.service && (
+                          <code>{row.service}</code>
+                        )}
+                      </div>
+                      {row.description && <div>{row.description}</div>}
+                      {row.dependencies.length > 0 && (
+                        <div style={{ color: MUTED }}>
+                          Depends on {row.dependencies.join(', ')}
+                        </div>
+                      )}
+                      {docs && (
+                        <a
+                          href={docs}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                        >
+                          Documentation
+                        </a>
+                      )}
+                      {rowWarnings.length > 0 && (
+                        <div role="alert">
+                          {rowWarnings.map(w => (
+                            <div key={w.code}>{warningText(w)}</div>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      {row.tier === 'uncataloged' ? (
+                        <StatusChip status="red" label="UNCATALOGED / DRIFT" />
+                      ) : (
+                        <span>{row.tier}</span>
+                      )}
+                      {row.costImpact && <span> · cost {row.costImpact}</span>}
+                    </td>
+                    <td>
+                      <PendingChip row={row} />
+                      {staged !== undefined && <span> staged</span>}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <Control
+                        row={row}
+                        staged={staged}
+                        onStage={props.onStage}
+                        onRequestException={props.onRequestException}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+      ))}
+    </div>
+  );
+}

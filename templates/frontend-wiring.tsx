@@ -1,6 +1,8 @@
-// Frontend wiring of the GCP API allowlist plugin. The pages arrive with LOT-002; this template is updated then.
+// Frontend wiring of the GCP API allowlist plugin: the end-user page at /gcp-api-allowlist (project selector,
+// switchboard, batch review and "Apply via GitOps", exception requests, change history).
 
 // New frontend system (packages/app/src/App.tsx): plugins are discovered from the dependencies, or added explicitly.
+// The plugin brings its API client (discovery + fetch) and its page.
 import { createApp } from '@backstage/frontend-defaults';
 import gcpApiAllowlistPlugin from '@belayline/backstage-plugin-gcp-api-allowlist';
 
@@ -8,7 +10,10 @@ export default createApp({
   features: [gcpApiAllowlistPlugin],
 });
 
-// Legacy frontend system (packages/app/src/App.tsx), once LOT-002 ships the legacy export:
+// Legacy frontend system (packages/app/src/App.tsx):
 //
 // import { GcpApiAllowlistPage } from '@belayline/backstage-plugin-gcp-api-allowlist';
 // <Route path="/gcp-api-allowlist" element={<GcpApiAllowlistPage />} />
+//
+// and in packages/app/src/plugins.ts (or the `plugins` of createApp), so that its API client is registered:
+// export { gcpApiAllowlistLegacyPlugin } from '@belayline/backstage-plugin-gcp-api-allowlist';
