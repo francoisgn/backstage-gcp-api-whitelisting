@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
   ApiActionReason,
   ApiState,
@@ -81,6 +81,14 @@ function Control(props: {
 }) {
   const { row } = props;
   const why = row.reason ? REASON_TEXT[row.reason] : undefined;
+  const whyId = useId();
+  // A disabled control cannot take the focus, so a title alone is out of keyboard reach: the reason is text.
+  const reason = (shown: boolean) =>
+    shown && why ? (
+      <div id={whyId} style={{ fontSize: '0.85em' }}>
+        {why}
+      </div>
+    ) : null;
   // The control states the rule only when the live state follows it; drift is said as it is (state and drift
   // columns), never hidden behind the rule.
   if (row.tier === 'forbidden') {
@@ -113,36 +121,46 @@ function Control(props: {
         </span>
       );
     }
+    const offered = row.action === 'request-exception';
     return (
-      <button
-        type="button"
-        disabled={row.action !== 'request-exception'}
-        title={row.action === 'request-exception' ? row.approvalGuidance : why}
-        aria-label={`Request exception: ${row.displayName}`}
-        onClick={() => props.onRequestException(row)}
-      >
-        Request exception
-      </button>
+      <>
+        <button
+          type="button"
+          disabled={!offered}
+          title={offered ? row.approvalGuidance : why}
+          aria-label={`Request exception: ${row.displayName}`}
+          aria-describedby={!offered && why ? whyId : undefined}
+          onClick={() => props.onRequestException(row)}
+        >
+          Request exception
+        </button>
+        {reason(!offered)}
+      </>
     );
   }
   const live = isEnabled(row);
   const checked = props.staged ?? live;
+  const offered = row.action === 'toggle';
   return (
-    <input
-      type="checkbox"
-      role="switch"
-      aria-label={row.displayName}
-      checked={checked}
-      aria-checked={checked}
-      disabled={row.action !== 'toggle'}
-      title={row.action === 'toggle' ? undefined : why}
-      onChange={() =>
-        props.onStage(
-          row.service,
-          props.staged === undefined ? !live : undefined,
-        )
-      }
-    />
+    <>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label={row.displayName}
+        checked={checked}
+        aria-checked={checked}
+        disabled={!offered}
+        title={offered ? undefined : why}
+        aria-describedby={!offered && why ? whyId : undefined}
+        onChange={() =>
+          props.onStage(
+            row.service,
+            props.staged === undefined ? !live : undefined,
+          )
+        }
+      />
+      {reason(!offered)}
+    </>
   );
 }
 
@@ -283,6 +301,17 @@ export function Switchboard(props: {
         <section key={category}>
           <h3>{category}</h3>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr>
+                <th scope="col">API</th>
+                <th scope="col">Tier</th>
+                <th scope="col">State</th>
+                <th scope="col">Request</th>
+                <th scope="col" style={{ textAlign: 'right' }}>
+                  Action
+                </th>
+              </tr>
+            </thead>
             <tbody>
               {rows.map(row => {
                 const staged = props.staged[row.service];

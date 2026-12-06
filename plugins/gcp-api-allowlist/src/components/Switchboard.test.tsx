@@ -19,6 +19,13 @@ function renderBoard(props: Partial<Parameters<typeof Switchboard>[0]> = {}) {
   return { onStage, onRequestException };
 }
 
+/** The services of the API rows shown, header rows left out. */
+const serviceRows = () =>
+  screen
+    .getAllByRole('row')
+    .filter(r => r.hasAttribute('data-service'))
+    .map(r => r.getAttribute('data-service'));
+
 const rowOf = (name: string) =>
   screen.getByRole('row', { name: new RegExp(name) });
 
@@ -67,6 +74,23 @@ describe('Switchboard', () => {
       'title',
       expect.stringContaining('read access'),
     );
+    // A disabled control cannot take the focus: the reason is text on the row, tied to the control.
+    expect(toggle).toHaveAccessibleDescription(
+      expect.stringContaining('read access'),
+    );
+    expect(
+      within(rowOf('BigQuery API')).getByText(/read access only/),
+    ).toBeVisible();
+  });
+
+  it('gives every switchboard table its column headers', () => {
+    renderBoard();
+    const table = screen.getAllByRole('table')[0];
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map(h => h.textContent),
+    ).toEqual(['API', 'Tier', 'State', 'Request', 'Action']);
   });
 
   it('offers "Request exception" for a restricted API', () => {
@@ -182,9 +206,7 @@ describe('Switchboard', () => {
     fireEvent.change(screen.getByLabelText('Search'), {
       target: { value: 'STORAGE' },
     });
-    expect(
-      screen.getAllByRole('row').map(r => r.getAttribute('data-service')),
-    ).toEqual(['bigquerystorage.googleapis.com']);
+    expect(serviceRows()).toEqual(['bigquerystorage.googleapis.com']);
     fireEvent.change(screen.getByLabelText('Search'), {
       target: { value: 'aiplatform' },
     });
@@ -212,9 +234,7 @@ describe('Switchboard', () => {
   ])('filters by %s = %s', (label, value, expected) => {
     renderBoard();
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
-    expect(
-      screen.getAllByRole('row').map(r => r.getAttribute('data-service')),
-    ).toEqual(expected);
+    expect(serviceRows()).toEqual(expected);
   });
 
   it('says so when no API matches the filters', () => {

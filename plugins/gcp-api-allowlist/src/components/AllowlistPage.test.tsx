@@ -49,6 +49,12 @@ describe('AllowlistPage', () => {
     await waitFor(() => expect(api.getProjectApis).toHaveBeenCalledWith(ID_B));
   });
 
+  it('adds no main landmark of its own: the Backstage app shell has one', async () => {
+    renderPage();
+    await screen.findByRole('button', { name: /Search/ });
+    expect(screen.queryByRole('main')).not.toBeInTheDocument();
+  });
+
   it('opens the project named in the URL', async () => {
     const api = renderPage(mockApi(), `/gcp-api-allowlist?project=${ID_A}`);
     expect(

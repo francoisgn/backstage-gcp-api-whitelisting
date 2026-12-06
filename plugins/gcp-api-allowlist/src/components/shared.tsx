@@ -55,9 +55,13 @@ export function ErrorPanel(props: {
   );
 }
 
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 /**
- * A modal dialog named by its title. Escape closes it; focus moves into it when it opens. The page hides the
- * content behind it from assistive technologies (`aria-hidden`).
+ * A modal dialog named by its title. Escape closes it; focus moves into it when it opens, stays in it (Tab and
+ * Shift+Tab cycle through its controls) and goes back to the control that opened it when it closes. The page hides
+ * the content behind it from assistive technologies (`aria-hidden`).
  */
 export function Dialog(props: {
   title: string;
@@ -70,12 +74,42 @@ export function Dialog(props: {
   const onClose = useRef(props.onClose);
   onClose.current = props.onClose;
   useEffect(() => {
+    // Given back on close, to the control that opened the dialog.
+    const opener =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : undefined;
     ref.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose.current();
+      if (e.key === 'Escape') {
+        onClose.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !ref.current) return;
+      // Focus trap: Tab and Shift+Tab cycle through the dialog's controls.
+      const focusable = Array.from(
+        ref.current.querySelectorAll<HTMLElement>(FOCUSABLE),
+      );
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || active === ref.current)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      if (opener?.isConnected) opener.focus();
+    };
   }, []);
   return (
     <div

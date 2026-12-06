@@ -194,7 +194,8 @@ export function AllowlistPage() {
 
   return (
     <>
-      <main aria-hidden={dialog ? true : undefined} style={{ padding: 24 }}>
+      {/* A div, not a main: the Backstage app shell already has the page's main landmark. */}
+      <div aria-hidden={dialog ? true : undefined} style={{ padding: 24 }}>
         <h1>GCP API allowlist</h1>
         {shadowMode && (
           <p
@@ -209,7 +210,7 @@ export function AllowlistPage() {
           </p>
         )}
         {body}
-      </main>
+      </div>
       {dialog?.kind === 'review' && projectId && (
         <BatchReviewDialog
           projectId={projectId}
