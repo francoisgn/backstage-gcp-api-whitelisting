@@ -1,5 +1,5 @@
 import { ConfigReader } from '@backstage/config';
-import { readAllowlistConfig } from './config';
+import { AllowlistSettings, readAllowlistConfig } from './config';
 
 describe('readAllowlistConfig', () => {
   it('applies the documented defaults (config.d.ts), shadow mode on', () => {
@@ -88,5 +88,62 @@ describe('readAllowlistConfig', () => {
     expect(() =>
       readAllowlistConfig(new ConfigReader({ gcpApiAllowlist: section })),
     ).toThrow(key);
+  });
+});
+
+describe('boolean keys given as ${ENV_VAR} strings', () => {
+  const KEYS: Array<[string, (s: AllowlistSettings) => boolean]> = [
+    ['shadowMode', s => s.shadowMode],
+    ['simulated', s => s.simulated],
+    ['gitops.autoMergeAllowedTier', s => s.gitops.autoMergeAllowedTier],
+    ['itsm.recordSelfServiceChanges', s => s.itsm.recordSelfServiceChanges],
+    ['itsm.recordExceptionDecisions', s => s.itsm.recordExceptionDecisions],
+    ['driftScan.enabled', s => s.driftScan.enabled],
+  ];
+  const withKey = (key: string, value: unknown) => {
+    const data: Record<string, any> = {};
+    const parts = key.split('.');
+    let node = data;
+    for (const part of parts.slice(0, -1)) node = node[part] = {};
+    node[parts[parts.length - 1]] = value;
+    return new ConfigReader({ gcpApiAllowlist: data });
+  };
+
+  it.each(KEYS)(
+    '%s accepts the strings "true" and "false" (gcp-core configBoolean)',
+    (key, get) => {
+      expect(get(readAllowlistConfig(withKey(key, 'true')))).toBe(true);
+      expect(get(readAllowlistConfig(withKey(key, 'false')))).toBe(false);
+      expect(get(readAllowlistConfig(withKey(key, ' FALSE ')))).toBe(false);
+    },
+  );
+
+  it.each(KEYS)(
+    '%s refuses any other string at start, never falling back to the default',
+    key => {
+      for (const value of [
+        'yes',
+        '1',
+        '0',
+        '',
+        'off',
+        'tru',
+        '${SHADOW_MODE}',
+      ]) {
+        expect(() => readAllowlistConfig(withKey(key, value))).toThrow(
+          `gcpApiAllowlist.${key}`,
+        );
+      }
+      expect(() => readAllowlistConfig(withKey(key, 1))).toThrow(
+        `gcpApiAllowlist.${key}`,
+      );
+    },
+  );
+
+  it('keeps the safe defaults when the keys are absent', () => {
+    const s = readAllowlistConfig(new ConfigReader({ gcpApiAllowlist: {} }));
+    expect(s.shadowMode).toBe(true);
+    expect(s.gitops.autoMergeAllowedTier).toBe(false);
+    expect(s.itsm.recordSelfServiceChanges).toBe(true);
   });
 });

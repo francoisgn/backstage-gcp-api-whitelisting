@@ -1,13 +1,16 @@
 import type { Config } from '@backstage/config';
 import { GCP_API_ALLOWLIST_CONFIG_ROOT } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+import { configBoolean } from '@belayline/backstage-plugin-gcp-core-common';
 import { z } from 'zod';
 
 // Links are HTTPS only (SUITE.md §5).
 const https = z.string().regex(/^https:\/\/\S+$/, 'must be an https:// URL');
 
+// Booleans through gcp-core's configBoolean: a `${ENV_VAR}` string "true"/"false" is read as such, any other value
+// fails at start instead of falling back to the default (a safety switch never fails open). No number key here.
 const schema = z.strictObject({
-  shadowMode: z.boolean().default(true),
-  simulated: z.boolean().default(false),
+  shadowMode: configBoolean(true),
+  simulated: configBoolean(false),
   catalog: z
     .strictObject({
       source: z.enum(['git', 'local']).default('git'),
@@ -16,7 +19,8 @@ const schema = z.strictObject({
       filePath: z.string().min(1).optional(),
       syncScheduleCron: z.string().min(1).default('*/30 * * * *'),
     })
-    .prefault({}),
+
+    .prefault({} as never),
   gitops: z
     .strictObject({
       targetRepoUrl: https.optional(),
@@ -27,23 +31,26 @@ const schema = z.strictObject({
         .min(1)
         .default('projects/{environment}/{projectId}/apis.auto.tfvars'),
       variableName: z.string().min(1).default('activate_apis'),
-      autoMergeAllowedTier: z.boolean().default(false),
+      autoMergeAllowedTier: configBoolean(false),
       branchPrefix: z.string().min(1).default('backstage/api-allowlist'),
     })
-    .prefault({}),
+
+    .prefault({} as never),
   itsm: z
     .strictObject({
-      recordSelfServiceChanges: z.boolean().default(true),
-      recordExceptionDecisions: z.boolean().default(true),
+      recordSelfServiceChanges: configBoolean(true),
+      recordExceptionDecisions: configBoolean(true),
     })
-    .prefault({}),
+
+    .prefault({} as never),
   driftScan: z
     .strictObject({
-      enabled: z.boolean().default(true),
+      enabled: configBoolean(true),
       scheduleCron: z.string().min(1).default('0 4 * * *'),
       ignoreServices: z.array(z.string()).default([]),
     })
-    .prefault({}),
+
+    .prefault({} as never),
 });
 
 /** The validated `gcpApiAllowlist` section, defaults applied (config.d.ts). */
