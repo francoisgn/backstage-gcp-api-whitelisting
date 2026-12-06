@@ -1,6 +1,7 @@
 import { ConfigReader } from '@backstage/config';
 import {
   AllowlistSettings,
+  changeSubmitterSettings,
   readAllowlistConfig,
   requestPageUrl,
 } from './config';
@@ -15,6 +16,7 @@ describe('readAllowlistConfig', () => {
       configured: true,
       shadowMode: true,
       simulated: false,
+      pagePath: '/gcp-api-allowlist',
       catalog: {
         source: 'git',
         branch: 'main',
@@ -78,7 +80,7 @@ describe('readAllowlistConfig', () => {
     ]);
   });
 
-  it.each([
+  it.each<[object, string]>([
     [{ catalog: { source: 'svn' } }, 'gcpApiAllowlist.catalog.source'],
     [
       { gitops: { targetRepoUrl: 'http://git.example.com/iac.git' } },
@@ -92,6 +94,18 @@ describe('readAllowlistConfig', () => {
       { gitops: { branchPrefix: 'b'.repeat(101) } },
       'gcpApiAllowlist.gitops.branchPrefix',
     ],
+    ...[
+      'gcp-api-allowlist',
+      '/gcp-api-allowlist/',
+      '//evil.example.com',
+      '/apis?x=1',
+      '/apis#top',
+      '/a b',
+      '/',
+    ].map((pagePath): [object, string] => [
+      { pagePath },
+      'gcpApiAllowlist.pagePath',
+    ]),
   ])('refuses %j, naming the key', (section, key) => {
     expect(() =>
       readAllowlistConfig(new ConfigReader({ gcpApiAllowlist: section })),
@@ -186,6 +200,15 @@ describe('requestPageUrl', () => {
     );
   });
 
+  it('links the page at the configured path', () => {
+    expect(
+      requestPageUrl(
+        new ConfigReader({ app: { baseUrl: 'https://example.com/portal/' } }),
+        '/platform/api-allowlist',
+      ),
+    ).toBe('https://example.com/portal/platform/api-allowlist');
+  });
+
   it.each([
     ['no app.baseUrl', {}],
     ['a non-HTTP scheme', { app: { baseUrl: 'ftp://example.com' } }],
@@ -193,5 +216,68 @@ describe('requestPageUrl', () => {
     ['a URL with a query', { app: { baseUrl: 'https://example.com/?x=1' } }],
   ])('gives no link for %s', (_name, data) => {
     expect(requestPageUrl(new ConfigReader(data))).toBeUndefined();
+  });
+});
+
+describe('changeSubmitterSettings', () => {
+  const read = (data: object) => {
+    const root = new ConfigReader(data);
+    return { root, settings: readAllowlistConfig(root) };
+  };
+
+  it('is undefined without gitops.targetRepoUrl', () => {
+    const { root, settings } = read({ gcpApiAllowlist: {} });
+    expect(changeSubmitterSettings(root, settings, true)).toBeUndefined();
+  });
+
+  it('wires the repository, the branches, shadow mode, ITSM and the page link at the configured path', () => {
+    const { root, settings } = read({
+      app: { baseUrl: 'https://backstage.example.com' },
+      gcpApiAllowlist: {
+        pagePath: '/platform/apis',
+        gitops: {
+          targetRepoUrl: 'https://git.example.com/platform/iac.git',
+          targetBranch: 'trunk',
+          branchPrefix: 'bot/apis',
+        },
+        itsm: { recordSelfServiceChanges: false },
+      },
+    });
+
+    expect(changeSubmitterSettings(root, settings, false)).toEqual({
+      repository: 'platform/iac',
+      targetBranch: 'trunk',
+      branchPrefix: 'bot/apis',
+      shadowMode: false,
+      recordInItsm: false,
+      requestPageUrl: 'https://backstage.example.com/platform/apis',
+    });
+  });
+
+  it('links the default page path and passes shadow mode on', () => {
+    const { root, settings } = read({
+      app: { baseUrl: 'https://backstage.example.com' },
+      gcpApiAllowlist: {
+        gitops: { targetRepoUrl: 'https://git.example.com/platform/iac' },
+      },
+    });
+
+    expect(changeSubmitterSettings(root, settings, true)).toMatchObject({
+      shadowMode: true,
+      recordInItsm: true,
+      requestPageUrl: 'https://backstage.example.com/gcp-api-allowlist',
+    });
+  });
+
+  it('has no page link without a usable app.baseUrl', () => {
+    const { root, settings } = read({
+      gcpApiAllowlist: {
+        gitops: { targetRepoUrl: 'https://git.example.com/platform/iac' },
+      },
+    });
+
+    expect(changeSubmitterSettings(root, settings, true)).not.toHaveProperty(
+      'requestPageUrl',
+    );
   });
 });

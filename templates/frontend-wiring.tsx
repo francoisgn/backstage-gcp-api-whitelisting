@@ -14,6 +14,7 @@ export default createApp({
 //
 // import { GcpApiAllowlistPage } from '@belayline/backstage-plugin-gcp-api-allowlist';
 // <Route path="/gcp-api-allowlist" element={<GcpApiAllowlistPage />} />
+// (at another path, set gcpApiAllowlist.pagePath to it, so that merge request descriptions link the page)
 //
 // and in packages/app/src/plugins.ts (or the `plugins` of createApp), so that its API client is registered:
 // export { gcpApiAllowlistLegacyPlugin } from '@belayline/backstage-plugin-gcp-api-allowlist';

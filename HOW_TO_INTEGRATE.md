@@ -49,7 +49,9 @@ service account, a permission, a repository or a ticket project. Never write a c
    the audit log, behind Backstage's permissions, because a provider acts on text whatever its Markdown context
    (GitLab closes the issues a closing pattern names in a description, fenced or not). The merge or pull request
    description carries the requester, the project, the APIs, the request branch and a link to the plugin's page under
-   `app.baseUrl` (`<app.baseUrl>/gcp-api-allowlist?project=<projectId>`; no link without an http(s) `app.baseUrl`).
+   `app.baseUrl` (`<app.baseUrl><pagePath>?project=<projectId>`, `gcpApiAllowlist.pagePath` defaulting to
+   `/gcp-api-allowlist`; no link without an http(s) `app.baseUrl`). If the app mounts the page at another path, set
+   `pagePath` to it, or the link is dead.
    Reviewers who must read the reason open that link. The title and the commit subject are capped at 255 characters
    (GitLab's title limit): a large batch shows the counts, the first APIs and "and n more"; the description keeps the
    full list. `gitops.branchPrefix` is at most 100 characters, so that every branch stays under 200.

@@ -21,6 +21,15 @@ export interface Config {
      */
     simulated?: boolean;
 
+    /**
+     * Path where the app mounts the plugin's page (the `<Route path>` of the legacy frontend system, or the page
+     * extension's path in the new one). Merge request descriptions link `<app.baseUrl><pagePath>?project=<id>`:
+     * set it when the page is not at the default path, or the link is dead. One or more `/segment`, no query, no
+     * fragment, no trailing slash.
+     * @default "/gcp-api-allowlist"
+     */
+    pagePath?: string;
+
     /** The GitOps allowlist catalog: a YAML file validated against schemas/api-allowlist-catalog.schema.json. */
     catalog?: {
       /**

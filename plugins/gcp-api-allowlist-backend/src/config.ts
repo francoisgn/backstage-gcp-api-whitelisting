@@ -5,7 +5,9 @@ import {
 } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
 import { configBoolean } from '@belayline/backstage-plugin-gcp-core-common';
 import { z } from 'zod';
+import { repositoryFromUrl } from './catalog/sources';
 import { MAX_BRANCH_PREFIX_LENGTH } from './changes/forgeText';
+import type { ChangeSubmitterSettings } from './changes/submitChanges';
 
 // Links are HTTPS only (SUITE.md §5).
 const https = z.string().regex(/^https:\/\/\S+$/, 'must be an https:// URL');
@@ -15,6 +17,11 @@ const https = z.string().regex(/^https:\/\/\S+$/, 'must be an https:// URL');
 const schema = z.strictObject({
   shadowMode: configBoolean(true),
   simulated: configBoolean(false),
+  // Where the app mounts the plugin's page: one or more `/segment`, no query, no fragment, no trailing slash.
+  pagePath: z
+    .string()
+    .regex(/^(\/[A-Za-z0-9._~-]+)+$/)
+    .default(GCP_API_ALLOWLIST_PAGE_PATH),
   catalog: z
     .strictObject({
       source: z.enum(['git', 'local']).default('git'),
@@ -85,11 +92,14 @@ export function readAllowlistConfig(root: Config): AllowlistSettings {
 }
 
 /**
- * URL of the plugin's page under `app.baseUrl`, linked from merge request descriptions; undefined without an
+ * URL of the plugin's page (`pagePath`, default `/gcp-api-allowlist`) under `app.baseUrl`, linked from merge request descriptions; undefined without an
  * `app.baseUrl` that is a plain http(s) URL (no query, no fragment), so that a bad value gives no link rather than a
  * wrong one.
  */
-export function requestPageUrl(root: Config): string | undefined {
+export function requestPageUrl(
+  root: Config,
+  pagePath: string = GCP_API_ALLOWLIST_PAGE_PATH,
+): string | undefined {
   const base = root.getOptionalString('app.baseUrl');
   if (!base) return undefined;
   let url: URL;
@@ -101,8 +111,27 @@ export function requestPageUrl(root: Config): string | undefined {
   if (!['http:', 'https:'].includes(url.protocol) || url.search || url.hash) {
     return undefined;
   }
-  return `${url.origin}${url.pathname.replace(
-    /\/+$/,
-    '',
-  )}${GCP_API_ALLOWLIST_PAGE_PATH}`;
+  return `${url.origin}${url.pathname.replace(/\/+$/, '')}${pagePath}`;
+}
+
+/**
+ * What the change submitter is given, from the validated section: undefined without `gitops.targetRepoUrl` (the
+ * plugin then answers CONFIG_INVALID to a submission). Kept out of the plugin wiring so that each field is tested.
+ */
+export function changeSubmitterSettings(
+  root: Config,
+  settings: AllowlistSettings,
+  shadowMode: boolean,
+): ChangeSubmitterSettings | undefined {
+  const targetRepoUrl = settings.gitops.targetRepoUrl;
+  if (!targetRepoUrl) return undefined;
+  const pageUrl = requestPageUrl(root, settings.pagePath);
+  return {
+    repository: repositoryFromUrl(targetRepoUrl),
+    targetBranch: settings.gitops.targetBranch,
+    branchPrefix: settings.gitops.branchPrefix,
+    shadowMode,
+    recordInItsm: settings.itsm.recordSelfServiceChanges,
+    ...(pageUrl ? { requestPageUrl: pageUrl } : {}),
+  };
 }

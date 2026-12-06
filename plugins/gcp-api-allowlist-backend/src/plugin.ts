@@ -39,7 +39,7 @@ import { createHistoryTracker } from './changes/history';
 import { createDatabaseLedger } from './changes/ledger';
 import { createExceptionRequester } from './changes/requestException';
 import { ChangeLock, createChangeSubmitter } from './changes/submitChanges';
-import { readAllowlistConfig, requestPageUrl } from './config';
+import { changeSubmitterSettings, readAllowlistConfig } from './config';
 import { runLockedJob } from './database/jobs';
 import { AUDIT_LOG_TABLE, migrateDatabase } from './database/migrations';
 import { createStores } from './database/stores';
@@ -282,7 +282,11 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
         // Request rows and their audit entries commit together.
         const ledger = createDatabaseLedger(knex, AUDIT_LOG_TABLE);
         const targetRepoUrl = settings.gitops.targetRepoUrl;
-        const pageUrl = requestPageUrl(config);
+        const submitterSettings = changeSubmitterSettings(
+          config,
+          settings,
+          shadowMode,
+        );
         if (settings.gitops.autoMergeAllowedTier) {
           // gcp-core's GitOpsChangeRequestInput has no auto-merge option at the pinned commit (docs/DECISIONS.md, the
           // LOT-002 auto-merge decision): merge requests are left for the normal review.
@@ -290,7 +294,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.autoMergeAllowedTier is not supported yet: merge requests are left for review`,
           );
         }
-        const submitter = targetRepoUrl
+        const submitter = submitterSettings
           ? createChangeSubmitter({
               reader,
               changes: stores.changes,
@@ -301,14 +305,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               patcher,
               lock,
               ledger,
-              settings: {
-                repository: repositoryFromUrl(targetRepoUrl),
-                targetBranch: settings.gitops.targetBranch,
-                branchPrefix: settings.gitops.branchPrefix,
-                shadowMode,
-                recordInItsm: settings.itsm.recordSelfServiceChanges,
-                ...(pageUrl ? { requestPageUrl: pageUrl } : {}),
-              },
+              settings: submitterSettings,
             })
           : {
               submit: async () => {

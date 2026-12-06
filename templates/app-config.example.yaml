@@ -9,6 +9,8 @@ gcpApiAllowlist:
   shadowMode: true
   # Deterministic simulated Service Usage, GitOps and ITSM: zero cloud, for local development and demos.
   simulated: false
+  # Where your app mounts the plugin's page; merge request descriptions link <app.baseUrl><pagePath>?project=<id>.
+  pagePath: /gcp-api-allowlist
 
   catalog:
     source: git                       # git | local
