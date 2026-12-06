@@ -170,6 +170,12 @@ describe('mergeProjectApis', () => {
     expect(row(rows, 'allowed.googleapis.com').drift).toBeUndefined();
   });
 
+  it('flags a disabled locked API as LOCKED_DISABLED drift (#29)', () => {
+    const rows = mergeProjectApis({ ...base, enabledServices: [] });
+
+    expect(row(rows, 'locked.googleapis.com').drift).toBe('LOCKED_DISABLED');
+  });
+
   it('hints that a disabled locked API is owned by the platform baseline', () => {
     const rows = mergeProjectApis({ ...base, enabledServices: [] });
 

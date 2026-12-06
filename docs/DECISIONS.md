@@ -17,6 +17,7 @@ bind this repository are recorded here.
 
 | Date | Scope key | Decision | Source | Status |
 |---|---|---|---|---|
+| 2026-12-06 | `catalog.tiers` | The catalog has four tiers, `allowed`, `restricted`, `forbidden` and `locked` (enabled by the platform baseline, never toggled by self-service); a `locked` API that is not enabled where it applies raises the drift finding `LOCKED_DISABLED` (warning); ADR 0004, #29. | Operator, session of 2026-12-06 | in force |
 | 2026-12-06 | `naming.allowlist` | D6: "allowlist" everywhere in code, UI and docs (plugin id `gcp-api-allowlist`, config root `gcpApiAllowlist`, permissions `gcp.apiallowlist.*`); "whitelist" stays only as a search keyword (README, topics) and as a backward-compatible catalog alias. | Operator, session of 2026-12-06 | in force |
 | 2026-12-06 | `upstream.issues` | Q8: forks and adopters report upstream first; `Upstream issues: ask` (the agent drafts, the owner approves). | Operator, session of 2026-12-06 (SUITE.md §7) | in force |
 | 2026-12-06 | `adopter.kit` | D12: the repository ships `HOW_TO_INTEGRATE.md`, `templates/` (config, wiring, Terraform IAM, GitLab and GitHub CI) and `docs/iam-permissions.md` as a public contract, Jira Data Center and Cloud, GitLab and GitHub. | Operator, session of 2026-12-06 (SUITE.md §6) | in force |
@@ -34,4 +35,3 @@ table because `.harness/scripts/decisions-check.py` knows no `proposed` status.
 - 2026-12-06 · `patcher.json-path` · The `json-list` patcher takes a dotted path of object keys, not a full JSONPath (spec §2 names `json-path`, §5 `json-list`); ADR 0005. Source: Agent proposal, 2026-12-06. Status: proposed.
 - 2026-12-06 · `gitops.auto-merge` · `autoMergeAllowedTier: true` logs a warning and merge requests wait for review until gcp-core's GitOps provider can ask for auto-merge (spec §6.3); ADR 0006, #34. Source: Agent proposal, 2026-12-06. Status: proposed.
 - 2026-12-06 · `catalog.api-version` · The catalog is `apiVersion: gcp-api-allowlist.backstage.io/v1`, `kind: ApiAllowlistCatalog`; the spec's whitelist names are read as deprecated aliases; ADR 0004. Source: Agent proposal, 2026-12-06. Status: proposed.
-- 2026-12-06 · `catalog.tiers` · The catalog has four tiers, `allowed`, `restricted`, `forbidden` and `locked` (enabled by the platform baseline, never toggled by self-service); ADR 0004. Source: Agent proposal, 2026-12-06 (spec §4.1 uses `locked` outside its enum). Status: proposed.

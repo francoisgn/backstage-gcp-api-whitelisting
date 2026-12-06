@@ -31,7 +31,8 @@ For `locked`:
 1. Drop it from the example (treat as `allowed`): loses the "cannot be disabled" rule the UI section describes.
 2. **Add `locked` as a fourth tier** (chosen): enabled by the platform baseline, shown "Locked ON", never offered to
    disable or enable by self-service; a `locked` API that is enabled is compliant; a `locked` API that is not enabled
-   raises no drift finding (the baseline owns it), shown as `DISABLED` with a hint.
+   where it applies (its `environments`, if any, list the project's environment) raises the drift finding
+   `LOCKED_DISABLED` (warning, operator decision of 2026-12-06, #29), shown as `DISABLED` with a hint.
 
 ## Decision (proposed)
 
@@ -40,7 +41,8 @@ For `locked`:
 - Backward compatibility: the loader also accepts `apiVersion: gcp-api-whitelist.backstage.io/v1` and
   `kind: ApiWhitelistCatalog` (the spec's original names) as deprecated aliases, and reports a `deprecated-alias`
   warning so that the adopter renames the file. "whitelist" appears nowhere else in code, UI or docs (D6).
-- Tiers: `allowed | restricted | forbidden | locked`.
+- Tiers: `allowed | restricted | forbidden | locked`; a fourth drift kind, `LOCKED_DISABLED` (warning), for a
+  `locked` API that is not enabled (#29).
 - The JSON Schema (draft 2020-12, [specification](https://json-schema.org/draft/2020-12))
   `schemas/api-allowlist-catalog.schema.json` is generated from the Zod contract in `-common` with Zod's
   `toJSONSchema` ([Zod JSON Schema](https://zod.dev/json-schema)) (`yarn schemas:generate`), and `yarn schemas:check` fails when the committed file is stale. Conformance
@@ -51,5 +53,4 @@ For `locked`:
 ## Consequences
 
 - An adopter can validate the catalog in their own CI with any draft 2020-12 validator.
-- Open questions for the operator: the apiVersion group (option 1, 2 or 3); whether a `locked` API that is not
-  enabled should raise a drift finding (a fourth kind, `LOCKED_DISABLED`), which the spec does not define.
+- Open question for the operator: the apiVersion group (option 1, 2 or 3).

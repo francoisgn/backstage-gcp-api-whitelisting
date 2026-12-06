@@ -180,6 +180,7 @@ export function createProjectApiReader(options: {
       exceptions,
       now: at,
       ignoreServices: options.ignoreServices,
+      environment: project.environment,
     }).length;
     return {
       status: 'ok',

@@ -18,7 +18,8 @@ Pure functions in `-common` (no I/O, no clock unless passed, no Backstage import
   with tier, state (`ENABLED`, `DISABLED`, `PENDING_ENABLE`, `PENDING_DISABLE`), the switch the UI may offer and the
   drift kind if any.
 - `classifyDrift`: enabled services × catalog × exceptions × ignore list → `FORBIDDEN_ENABLED` (critical),
-  `UNAPPROVED_RESTRICTED` (warning), `UNCATALOGED_ENABLED` (info).
+  `UNAPPROVED_RESTRICTED` (warning), `LOCKED_DISABLED` (warning, a `locked` API not enabled where it applies, #29),
+  `UNCATALOGED_ENABLED` (info).
 - `diffToggleBatch`: staged toggles × current state × catalog → the batch (`+n / -m`), refusals per rule (tier,
   environment, already in that state) and dependency / impact warnings.
 

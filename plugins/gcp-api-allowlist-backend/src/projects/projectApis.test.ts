@@ -4,6 +4,7 @@ import {
   ServiceUsageClient,
 } from '@belayline/backstage-plugin-gcp-core-node';
 import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import { LoadedCatalog } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
 import { testCatalog } from '../database/testFixtures';
 import { createProjectApiReader } from './projectApis';
 
@@ -51,6 +52,7 @@ function reader(
         status?: 'PENDING_APPROVAL' | 'MR_OPEN';
       }[]
     >;
+    catalog: LoadedCatalog;
   }> = {},
 ) {
   return createProjectApiReader({
@@ -61,7 +63,7 @@ function reader(
         [PROJECT_A]: ['allowed.googleapis.com'],
         [PROJECT_B]: ['allowed.googleapis.com'],
       }),
-    catalog: () => testCatalog(),
+    catalog: () => overrides.catalog ?? testCatalog(),
     openChanges: async id => overrides.pending?.[id] ?? [],
     activeExceptions: async () => [],
     ignoreServices: [],
@@ -217,7 +219,8 @@ describe('createProjectApiReader', () => {
     expect(items.map(i => [i.projectId, i.summary])).toEqual([
       [
         PROJECT_A,
-        { status: 'ok', enabledCount: 2, driftCount: 1, pendingCount: 1 },
+        // Drift: forbidden enabled, and the catalog's locked API disabled (#29).
+        { status: 'ok', enabledCount: 2, driftCount: 2, pendingCount: 1 },
       ],
       [PROJECT_B, { status: 'unreadable' }],
     ]);
@@ -226,6 +229,29 @@ describe('createProjectApiReader', () => {
       environment: 'dev',
       accessLevel: 'configure',
     });
+  });
+
+  it('counts a disabled locked API as drift only in the environments it applies to (#29)', async () => {
+    const catalog: LoadedCatalog = {
+      name: 'test',
+      countsByTier: { allowed: 0, restricted: 0, forbidden: 0, locked: 1 },
+      entries: [
+        {
+          service: 'logging.googleapis.com',
+          displayName: 'Logging',
+          category: 'Ops',
+          tier: 'locked',
+          environments: ['dev'],
+        },
+      ],
+    };
+    const items = await reader({ catalog }).listProjectSummaries(USER);
+
+    // Both projects run the uncataloged allowed.googleapis.com; only dev also misses the locked API.
+    expect(items.map(i => [i.projectId, i.summary])).toEqual([
+      [PROJECT_A, expect.objectContaining({ status: 'ok', driftCount: 2 })],
+      [PROJECT_B, expect.objectContaining({ status: 'ok', driftCount: 1 })],
+    ]);
   });
 
   it('summarises at most maxProjects projects and marks the others skipped', async () => {
