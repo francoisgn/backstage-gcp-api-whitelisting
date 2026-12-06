@@ -344,6 +344,46 @@ describe('createHistoryTracker', () => {
     expect(changes.rows[0].status).toBe('APPLIED');
   });
 
+  it('stores one transition and one audit entry when two reads observe the same change', async () => {
+    const changes = createMemoryChangeStore();
+    await seed(changes, 'MR_OPEN', { mrId: '7' });
+    const audit = createInMemoryAuditLog({ now: () => NOW });
+    let arrived = 0;
+    let release!: () => void;
+    const bothAsked = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const tracker = createHistoryTracker({
+      changes,
+      ledger: ledgerOf(changes, audit),
+      gitops: provider({
+        getChangeRequestState: async () => {
+          arrived += 1;
+          if (arrived === 2) release();
+          await bothAsked;
+          return 'merged';
+        },
+        getPipelineStatus: async () => ({ state: 'unknown' }),
+      }),
+      repository: REPO,
+      enabledServices: async () => ['allowed.googleapis.com'],
+      logger: mockServices.logger.mock(),
+      now: () => NOW,
+    });
+
+    await Promise.all([
+      tracker.list(PROJECT_A, 50),
+      tracker.list(PROJECT_A, 50),
+    ]);
+
+    // MR_OPEN -> MERGED once, MERGED -> APPLIED once; the late reader never writes MERGED over APPLIED.
+    expect(audit.entries.map(e => e.details)).toEqual([
+      expect.objectContaining({ from: 'MR_OPEN', to: 'MERGED' }),
+      expect.objectContaining({ from: 'MERGED', to: 'APPLIED' }),
+    ]);
+    expect(changes.rows[0].status).toBe('APPLIED');
+  });
+
   it('keeps the stored status when its audit entry cannot be written, and shows what was observed', async () => {
     const changes = createMemoryChangeStore();
     await seed(changes, 'MR_OPEN', { mrId: '7' });

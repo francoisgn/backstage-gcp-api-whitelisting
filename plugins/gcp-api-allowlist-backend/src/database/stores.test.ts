@@ -3,6 +3,11 @@ import { testCatalog } from './testFixtures';
 import { migrateDatabase } from './migrations';
 import { createStores, Stores } from './stores';
 import { createTestDatabase, describeWithPostgres } from './testDatabase';
+import { mockServices } from '@backstage/backend-test-utils';
+import { createSimulatedGitOpsProvider } from '@belayline/backstage-plugin-gcp-core-node';
+import { createHistoryTracker } from '../changes/history';
+import { createDatabaseLedger } from '../changes/ledger';
+import { AUDIT_LOG_TABLE } from './migrations';
 
 describeWithPostgres('database (PostgreSQL 16)', () => {
   let knex: Knex;
@@ -108,6 +113,91 @@ describeWithPostgres('database (PostgreSQL 16)', () => {
     });
     expect((await stores.changes.listOpen('PROJECT_A')).map(c => c.id)).toEqual(
       [first.id],
+    );
+  });
+
+  it('updates a status only from the status the writer read, and says whether a row changed', async () => {
+    const row = await stores.changes.create({
+      projectId: 'PROJECT_GUARD',
+      actorEmail: 'user@example.com',
+      kind: 'SELF_SERVICE',
+      apisToEnable: ['a.googleapis.com'],
+      apisToDisable: [],
+      status: 'APPLIED',
+      now,
+    });
+
+    // A reader that still saw MR_OPEN must not write MERGED over APPLIED.
+    expect(
+      await stores.changes.update(
+        row.id,
+        { status: 'MERGED', now },
+        { fromStatus: 'MR_OPEN' },
+      ),
+    ).toBe(false);
+    expect(
+      (await stores.changes.listByProject('PROJECT_GUARD'))[0].status,
+    ).toBe('APPLIED');
+    expect(
+      await stores.changes.update(
+        row.id,
+        { pipelineUrl: 'https://git.example.com/p/1', now },
+        { fromStatus: 'APPLIED' },
+      ),
+    ).toBe(true);
+  });
+
+  it('two concurrent history reads store one transition and one audit entry', async () => {
+    const created = await stores.changes.create({
+      projectId: 'PROJECT_RACE',
+      actorEmail: 'user@example.com',
+      kind: 'SELF_SERVICE',
+      apisToEnable: ['a.googleapis.com'],
+      apisToDisable: [],
+      status: 'MR_OPEN',
+      now,
+    });
+    await stores.changes.update(created.id, {
+      mrId: '7',
+      branch: 'backstage/api-allowlist/PROJECT_RACE/abc',
+      now,
+    });
+    // Both reads ask the provider before either stores what it observed.
+    let arrived = 0;
+    let release!: () => void;
+    const bothAsked = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const tracker = createHistoryTracker({
+      changes: stores.changes,
+      ledger: createDatabaseLedger(knex, AUDIT_LOG_TABLE),
+      gitops: {
+        ...createSimulatedGitOpsProvider(),
+        getChangeRequestState: async () => {
+          arrived += 1;
+          if (arrived === 2) release();
+          await bothAsked;
+          return 'merged' as const;
+        },
+        getPipelineStatus: async () => ({ state: 'unknown' as const }),
+      },
+      repository: 'infra/gcp-projects',
+      logger: mockServices.logger.mock(),
+      now: () => now,
+    });
+
+    await Promise.all([
+      tracker.list('PROJECT_RACE', 50),
+      tracker.list('PROJECT_RACE', 50),
+    ]);
+
+    const tracked = await knex(AUDIT_LOG_TABLE).where({
+      action: 'gcp-api-allowlist.change.tracked',
+      target: 'PROJECT_RACE',
+    });
+    expect(tracked).toHaveLength(1);
+    expect((await stores.changes.listByProject('PROJECT_RACE'))[0].status).toBe(
+      'MERGED',
     );
   });
 

@@ -77,17 +77,22 @@ export function createHistoryTracker(options: {
   }
 
   /**
-   * Stores what the tracker observed: the row update and, for a new status, an audit entry, in one transaction. A
-   * failed write keeps the stored row as it was (the next read tries again) and answers false.
+   * Stores what the tracker observed, guarded by the status it read: the row update and, for a new status, an audit
+   * entry, in one transaction, only if the row still has that status (another read may have stored a later one
+   * since). Answers false when nothing was stored: the row moved on, or the write failed (the next read tries again).
    */
   async function store(
     request: ChangeRequest,
     update: Omit<ChangeRequestUpdate, 'now'>,
   ): Promise<boolean> {
     try {
-      await options.ledger.transaction(async tx => {
-        await tx.changes.update(request.id, { ...update, now: now() });
-        if (update.status && update.status !== request.status) {
+      return await options.ledger.transaction(async tx => {
+        const changed = await tx.changes.update(
+          request.id,
+          { ...update, now: now() },
+          { fromStatus: request.status },
+        );
+        if (changed && update.status && update.status !== request.status) {
           await tx.audit.append({
             actor: GCP_API_ALLOWLIST_PLUGIN_ID,
             action: `${GCP_API_ALLOWLIST_PLUGIN_ID}.change.tracked`,
@@ -100,8 +105,8 @@ export function createHistoryTracker(options: {
             },
           });
         }
+        return changed;
       });
-      return true;
     } catch {
       options.logger.warn(
         `The status of change request ${request.id} could not be stored`,

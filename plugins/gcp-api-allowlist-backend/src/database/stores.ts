@@ -237,7 +237,15 @@ export function createStores(knex: Knex) {
       return toChangeRequest(row);
     },
 
-    async update(id: string, update: ChangeRequestUpdate): Promise<void> {
+    /**
+     * Writes the given columns. With `guard.fromStatus`, only while the row still has that status (a compare-and-set:
+     * two writers that read the same status change it once). Answers whether a row changed.
+     */
+    async update(
+      id: string,
+      update: ChangeRequestUpdate,
+      guard: { fromStatus?: ChangeRequestStatus } = {},
+    ): Promise<boolean> {
       const columns: Record<string, unknown> = { updated_at: update.now };
       const map: Array<[keyof ChangeRequestUpdate, string]> = [
         ['status', 'status'],
@@ -254,7 +262,9 @@ export function createStores(knex: Knex) {
       for (const [key, column] of map) {
         if (update[key] !== undefined) columns[column] = update[key];
       }
-      await knex('api_change_requests').where({ id }).update(columns);
+      const query = knex('api_change_requests').where({ id });
+      if (guard.fromStatus) query.andWhere({ status: guard.fromStatus });
+      return (await query.update(columns)) > 0;
     },
 
     async listByProject(

@@ -34,14 +34,20 @@ export function createMemoryChangeStore(): ChangeStore &
       rows.push(row);
       return { ...row };
     },
-    async update(id: string, update: ChangeRequestUpdate) {
+    async update(
+      id: string,
+      update: ChangeRequestUpdate,
+      guard: { fromStatus?: ChangeRequest['status'] } = {},
+    ) {
       const row = rows.find(r => r.id === id);
-      if (!row) return;
+      if (!row) return false;
+      if (guard.fromStatus && row.status !== guard.fromStatus) return false;
       const { now, ...rest } = update;
       for (const [key, value] of Object.entries(rest)) {
         if (value !== undefined) (row as any)[key] = value;
       }
       row.updatedAt = now.toISOString();
+      return true;
     },
     async listByProject(projectId: string, limit = 50) {
       return rows
