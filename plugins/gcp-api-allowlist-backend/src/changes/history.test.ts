@@ -384,6 +384,37 @@ describe('createHistoryTracker', () => {
     expect(changes.rows[0].status).toBe('APPLIED');
   });
 
+  it('returns the status it read, and stores nothing more, when another read moved the row first', async () => {
+    const changes = createMemoryChangeStore();
+    await seed(changes, 'MR_OPEN', { mrId: '7' });
+    const audit = createInMemoryAuditLog({ now: () => NOW });
+    const enabledServices = jest.fn(async () => ['allowed.googleapis.com']);
+    const tracker = createHistoryTracker({
+      changes,
+      ledger: ledgerOf(changes, audit),
+      gitops: provider({
+        getChangeRequestState: async () => {
+          // Another reader stores a final state between this read and its write.
+          changes.rows[0].status = 'REJECTED';
+          return 'merged';
+        },
+        getPipelineStatus: async () => ({ state: 'unknown' }),
+      }),
+      repository: REPO,
+      enabledServices,
+      logger: mockServices.logger.mock(),
+      now: () => NOW,
+    });
+
+    const [item] = await tracker.list(PROJECT_A, 50);
+
+    // Not MERGED (not stored here), hence not APPLIED either.
+    expect(item.status).toBe('MR_OPEN');
+    expect(enabledServices).not.toHaveBeenCalled();
+    expect(audit.entries).toEqual([]);
+    expect(changes.rows[0].status).toBe('REJECTED');
+  });
+
   it('keeps the stored status when its audit entry cannot be written, and shows what was observed', async () => {
     const changes = createMemoryChangeStore();
     await seed(changes, 'MR_OPEN', { mrId: '7' });
