@@ -336,4 +336,31 @@ describe('createHistoryTracker', () => {
     expect(changes.rows[0].status).toBe('MR_OPEN');
     expect(logger.warn).toHaveBeenCalled();
   });
+
+  it.each([
+    'http://git.example.com/pipelines/1',
+    'javascript:alert(1)',
+    'https://git.example.com/pipelines/1 onclick=x',
+  ])(
+    'never stores or returns a pipeline link that is not a plain HTTPS URL: %s',
+    async url => {
+      const changes = createMemoryChangeStore();
+      await seed(changes, 'MR_OPEN', { mrId: '7' });
+      const tracker = createHistoryTracker({
+        changes,
+        ledger: ledgerOf(changes),
+        gitops: provider({
+          getChangeRequestState: async () => 'open',
+          getPipelineStatus: async () => ({ state: 'running', url }),
+        }),
+        repository: REPO,
+        logger: mockServices.logger.mock(),
+      });
+
+      const [item] = await tracker.list(PROJECT_A, 50);
+
+      expect(item.pipelineUrl).toBeUndefined();
+      expect(changes.rows[0].pipelineUrl).toBeUndefined();
+    },
+  );
 });
