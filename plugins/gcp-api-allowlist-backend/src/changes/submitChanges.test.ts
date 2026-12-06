@@ -58,21 +58,22 @@ function setup(
     options.gitops ??
     createSimulatedGitOpsProvider({ files: { [REPO]: { [FILE]: TFVARS } } });
   const itsm = options.itsm ?? createSimulatedItsmHook();
+  const projects = createSimulatedProjectAccessResolver({
+    everyoneReads: false,
+    projects: [
+      {
+        projectId: PROJECT_A,
+        displayName: 'A',
+        ...(options.environment === null
+          ? {}
+          : { environment: options.environment ?? 'dev' }),
+        labels: {},
+        grants: [{ principal: 'team-a@example.com', level: 'configure' }],
+      },
+    ],
+  });
   const reader = createProjectApiReader({
-    projects: createSimulatedProjectAccessResolver({
-      everyoneReads: false,
-      projects: [
-        {
-          projectId: PROJECT_A,
-          displayName: 'A',
-          ...(options.environment === null
-            ? {}
-            : { environment: options.environment ?? 'dev' }),
-          labels: {},
-          grants: [{ principal: 'team-a@example.com', level: 'configure' }],
-        },
-      ],
-    }),
+    projects,
     serviceUsage: createSimulatedServiceUsageClient({
       [PROJECT_A]: ['locked.googleapis.com'],
     }),
@@ -104,7 +105,7 @@ function setup(
     ledger: createMemoryLedger(changes, audit),
     ...(options.lock ? { lock: options.lock } : {}),
   });
-  return { submitter, changes, audit, gitops, itsm };
+  return { submitter, changes, audit, gitops, itsm, projects };
 }
 
 const ENABLE_ALLOWED = {
@@ -454,6 +455,22 @@ describe('createChangeSubmitter', () => {
         expect(changes.rows.map(r => r.status)).toEqual(['FAILED']);
         expect(audit.entries[0]?.details).toMatchObject({ reason, file: FILE });
       },
+    );
+  });
+
+  it('checks configure access with gcp-core checkProjectAccess on every write, whatever the project list says', async () => {
+    const ctx = setup();
+    const checkProjectAccess = jest.fn(async () => false);
+    ctx.projects.checkProjectAccess = checkProjectAccess;
+    const { submitter } = ctx;
+    await expect(
+      submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(checkProjectAccess).toHaveBeenCalledWith(
+      USER.email,
+      USER.userGroups,
+      PROJECT_A,
+      'configure',
     );
   });
 });

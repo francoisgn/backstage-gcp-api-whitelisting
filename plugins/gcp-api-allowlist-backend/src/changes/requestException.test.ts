@@ -24,19 +24,20 @@ function setup(level: 'configure' | 'read' = 'configure', failAudit = false) {
       return memoryAudit.append(entry);
     },
   }) as typeof memoryAudit;
+  const projects = createSimulatedProjectAccessResolver({
+    everyoneReads: false,
+    projects: [
+      {
+        projectId: PROJECT_A,
+        displayName: 'A',
+        environment: 'dev',
+        labels: {},
+        grants: [{ principal: 'team-a@example.com', level }],
+      },
+    ],
+  });
   const reader = createProjectApiReader({
-    projects: createSimulatedProjectAccessResolver({
-      everyoneReads: false,
-      projects: [
-        {
-          projectId: PROJECT_A,
-          displayName: 'A',
-          environment: 'dev',
-          labels: {},
-          grants: [{ principal: 'team-a@example.com', level }],
-        },
-      ],
-    }),
+    projects,
     serviceUsage: createSimulatedServiceUsageClient({
       [PROJECT_A]: ['locked.googleapis.com'],
     }),
@@ -53,7 +54,7 @@ function setup(level: 'configure' | 'read' = 'configure', failAudit = false) {
     now: () => NOW,
     ledger: createMemoryLedger(changes, audit),
   });
-  return { changes, audit, requester, reader };
+  return { changes, audit, requester, reader, projects };
 }
 
 describe('createExceptionRequester', () => {
@@ -172,5 +173,26 @@ describe('createExceptionRequester', () => {
       ),
     ).rejects.toThrow('audit table unavailable');
     expect(changes.rows).toEqual([]);
+  });
+
+  it('checks configure access with gcp-core checkProjectAccess on every write, whatever the project list says', async () => {
+    const ctx = setup();
+    const checkProjectAccess = jest.fn(async () => false);
+    ctx.projects.checkProjectAccess = checkProjectAccess;
+    const { requester } = ctx;
+    await expect(
+      requester.request(
+        USER,
+        PROJECT_A,
+        { service: 'restricted.googleapis.com', justification: 'why' },
+        { mayToggle: true },
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(checkProjectAccess).toHaveBeenCalledWith(
+      USER.email,
+      USER.userGroups,
+      PROJECT_A,
+      'configure',
+    );
   });
 });

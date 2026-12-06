@@ -14,6 +14,7 @@ import {
 import {
   GcpCoreError,
   meetsAccessLevel,
+  ProjectAccessLevel,
   ScopedGcpProject,
 } from '@belayline/backstage-plugin-gcp-core-common';
 import type {
@@ -221,7 +222,33 @@ export function createProjectApiReader(options: {
     }));
   }
 
-  return { listProjects, findProject, getProjectApis, listProjectSummaries };
+  /**
+   * gcp-core `checkProjectAccess` with an explicit level, called by every write: FORBIDDEN unless the resolver
+   * confirms the level for this user and project now.
+   */
+  async function requireAccess(
+    user: UserScope,
+    projectId: string,
+    level: ProjectAccessLevel,
+  ): Promise<void> {
+    const ok = await options.projects.checkProjectAccess(
+      user.email,
+      user.userGroups,
+      projectId,
+      level,
+    );
+    if (!ok) {
+      throw new GcpCoreError('FORBIDDEN', 'not allowed to change this project');
+    }
+  }
+
+  return {
+    listProjects,
+    findProject,
+    getProjectApis,
+    listProjectSummaries,
+    requireAccess,
+  };
 }
 
 /** The project fields the REST contract exposes (labels, owners and billing stay on the server). */

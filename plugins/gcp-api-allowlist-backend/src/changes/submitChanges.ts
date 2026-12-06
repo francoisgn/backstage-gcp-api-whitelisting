@@ -202,6 +202,8 @@ export function createChangeSubmitter(options: {
     if (!live.canToggle) {
       throw new GcpCoreError('FORBIDDEN', 'not allowed to change this project');
     }
+    // Server side, on every write, with an explicit level: the list above may come from a cache or a wider scope.
+    await options.reader.requireAccess(user, projectId, 'configure');
 
     // Compared with the toggles as sent: once pending, the switchboard rows no longer offer them.
     const wantEnable = batch.toggles.filter(t => t.enable).map(t => t.service);

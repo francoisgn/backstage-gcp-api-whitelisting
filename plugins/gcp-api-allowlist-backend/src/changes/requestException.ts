@@ -67,6 +67,7 @@ export function createExceptionRequester(options: {
     if (!live.canToggle) {
       throw new GcpCoreError('FORBIDDEN', 'not allowed to change this project');
     }
+    await options.reader.requireAccess(user, projectId, 'configure');
     const key = body.service.toLowerCase();
     const row = live.rows.find(r => r.service.toLowerCase() === key);
     if (!row) {
