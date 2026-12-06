@@ -17,6 +17,8 @@ import { createBuiltInPatcher } from '@belayline/backstage-plugin-gcp-api-allowl
 import express from 'express';
 import request from 'supertest';
 import { createChangeSubmitter } from '../changes/submitChanges';
+import { createExceptionRequester } from '../changes/requestException';
+import { createHistoryTracker } from '../changes/history';
 import { createMemoryChangeStore } from '../changes/memoryChanges';
 import { testCatalog } from '../database/testFixtures';
 import { createProjectApiReader } from '../projects/projectApis';
@@ -77,12 +79,13 @@ function app(options: {
     activeExceptions: async () => [],
     ignoreServices: [],
   });
+  const gitops = createSimulatedGitOpsProvider({
+    files: { [REPO]: { [FILE]: 'activate_apis = []\n' } },
+  });
   const submitter = createChangeSubmitter({
     reader,
     changes,
-    gitops: createSimulatedGitOpsProvider({
-      files: { [REPO]: { [FILE]: 'activate_apis = []\n' } },
-    }),
+    gitops,
     itsm: createSimulatedItsmHook(),
     audit: createInMemoryAuditLog(),
     logger: mockServices.logger.mock(),
@@ -115,8 +118,18 @@ function app(options: {
     identity,
     reader,
     submitter,
-    history: (projectId, limit) =>
-      changes.listOpen(projectId).then(rows => rows.slice(0, limit)),
+    exceptions: createExceptionRequester({
+      reader,
+      changes,
+      audit: createInMemoryAuditLog(),
+    }),
+    history: createHistoryTracker({
+      changes,
+      gitops,
+      repository: REPO,
+      logger: mockServices.logger.mock(),
+    }).list,
+    shadowMode: true,
     catalog: () => ({ catalog: testCatalog() }),
     syncCatalog,
     logger: mockServices.logger.mock(),
@@ -140,6 +153,19 @@ describe('createApiRouter', () => {
     expect(projects.body.items.map((p: any) => p.projectId)).toEqual([
       PROJECT_A,
     ]);
+    expect(projects.body.shadowMode).toBe(true);
+    expect(projects.body.items[0]).toEqual({
+      projectId: PROJECT_A,
+      displayName: 'A',
+      environment: 'dev',
+      accessLevel: 'configure',
+      summary: {
+        status: 'ok',
+        enabledCount: 1,
+        driftCount: 0,
+        pendingCount: 0,
+      },
+    });
     const catalog = await request(server).get('/v1/catalog');
     expect(catalog.status).toBe(200);
     expect(catalog.body.catalog.entries).toHaveLength(4);
@@ -215,6 +241,63 @@ describe('createApiRouter', () => {
       `/v1/projects/${PROJECT_A}/history`,
     );
     expect(history.body.items).toHaveLength(1);
+    expect(history.body.items[0]).toMatchObject({
+      status: 'MR_OPEN',
+      mrId: '1',
+      gitopsStatus: 'MR_OPEN',
+    });
+  });
+
+  it('records an exception request (201, PENDING_APPROVAL) and shows it on the row', async () => {
+    const { server } = app({ allow: ALL });
+    const res = await request(server)
+      .post(`/v1/projects/${PROJECT_A}/exceptions`)
+      .send({
+        service: 'restricted.googleapis.com',
+        justification: 'models, spend, data class',
+      });
+    expect(res.status).toBe(201);
+    expect(res.body.request).toMatchObject({
+      kind: 'EXCEPTION',
+      status: 'PENDING_APPROVAL',
+    });
+    const apis = await request(server).get(`/v1/projects/${PROJECT_A}/apis`);
+    expect(
+      apis.body.rows.find(
+        (r: any) => r.service === 'restricted.googleapis.com',
+      ),
+    ).toMatchObject({ pendingStatus: 'PENDING_APPROVAL', state: 'DISABLED' });
+    const again = await request(server)
+      .post(`/v1/projects/${PROJECT_A}/exceptions`)
+      .send({ service: 'restricted.googleapis.com', justification: 'again' });
+    expect(again.status).toBe(409);
+    expect(again.body.error.details.reason).toBe('duplicate-pending');
+  });
+
+  it('refuses a blank justification (400) and an exception without the toggle permission (403)', async () => {
+    const blank = await request(app({ allow: ALL }).server)
+      .post(`/v1/projects/${PROJECT_A}/exceptions`)
+      .send({ service: 'restricted.googleapis.com', justification: '  ' });
+    expect(blank.status).toBe(400);
+    expect(blank.body.error.details.issues).toEqual([
+      { path: '/justification', code: 'too_small' },
+    ]);
+    const denied = await request(app({ allow: READ_ONLY }).server)
+      .post(`/v1/projects/${PROJECT_A}/exceptions`)
+      .send({ service: 'restricted.googleapis.com', justification: 'why' });
+    expect(denied.status).toBe(403);
+  });
+
+  it('exposes only the contract fields of the project on the switchboard', async () => {
+    const res = await request(app({ allow: ALL }).server).get(
+      `/v1/projects/${PROJECT_A}/apis`,
+    );
+    expect(res.body.project).toEqual({
+      projectId: PROJECT_A,
+      displayName: 'A',
+      environment: 'dev',
+      accessLevel: 'configure',
+    });
   });
 
   it('runs a manual catalog sync for an admin, 409 when one is already running, 403 otherwise', async () => {

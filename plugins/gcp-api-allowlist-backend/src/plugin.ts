@@ -31,6 +31,8 @@ import {
   createLocalCatalogSource,
   repositoryFromUrl,
 } from './catalog/sources';
+import { createHistoryTracker } from './changes/history';
+import { createExceptionRequester } from './changes/requestException';
 import { createChangeSubmitter } from './changes/submitChanges';
 import { readAllowlistConfig } from './config';
 import { runLockedJob } from './database/jobs';
@@ -166,6 +168,13 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           );
         }
         const targetRepoUrl = settings.gitops.targetRepoUrl;
+        if (settings.gitops.autoMergeAllowedTier) {
+          // gcp-core's GitOpsChangeRequestInput has no auto-merge option at the pinned commit (docs/DECISIONS.md, the
+          // LOT-002 auto-merge decision): merge requests are left for the normal review.
+          logger.warn(
+            `${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.autoMergeAllowedTier is not supported yet: merge requests are left for review`,
+          );
+        }
         const submitter = targetRepoUrl
           ? createChangeSubmitter({
               reader,
@@ -203,7 +212,20 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             }),
             reader,
             submitter,
-            history: (id, limit) => stores.changes.listByProject(id, limit),
+            exceptions: createExceptionRequester({
+              reader,
+              changes: stores.changes,
+              audit,
+            }),
+            history: createHistoryTracker({
+              changes: stores.changes,
+              gitops,
+              repository: targetRepoUrl
+                ? repositoryFromUrl(targetRepoUrl)
+                : undefined,
+              logger,
+            }).list,
+            shadowMode,
             catalog: () => catalogSync.current(),
             syncCatalog,
             logger,

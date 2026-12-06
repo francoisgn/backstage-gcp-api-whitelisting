@@ -115,6 +115,7 @@ describe('createChangeSubmitter', () => {
     });
     expect(result.request.mrUrl).toBeDefined();
     expect(changes.rows[0].mrUrl).toBe(result.request.mrUrl);
+    expect(changes.rows[0].mrId).toBe('1');
     const events = (itsm as ReturnType<typeof createSimulatedItsmHook>).events;
     expect(events[0]).toMatchObject({
       plugin: 'gcp-api-allowlist',

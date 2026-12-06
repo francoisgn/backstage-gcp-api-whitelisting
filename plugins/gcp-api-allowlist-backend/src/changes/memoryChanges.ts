@@ -2,14 +2,16 @@ import type {
   ChangeRequest,
   ChangeRequestUpdate,
   NewChangeRequest,
+  Stores,
 } from '../database/stores';
 import { OPEN_STATUSES } from '../database/stores';
 import type { ChangeStore } from './submitChanges';
 
 /** In-memory twin of the change-request store, for tests and the local simulator. */
-export function createMemoryChangeStore(): ChangeStore & {
-  rows: ChangeRequest[];
-} {
+export function createMemoryChangeStore(): ChangeStore &
+  Pick<Stores['changes'], 'listByProject'> & {
+    rows: ChangeRequest[];
+  } {
   const rows: ChangeRequest[] = [];
   return {
     rows,
@@ -40,6 +42,13 @@ export function createMemoryChangeStore(): ChangeStore & {
         if (value !== undefined) (row as any)[key] = value;
       }
       row.updatedAt = now.toISOString();
+    },
+    async listByProject(projectId: string, limit = 50) {
+      return rows
+        .filter(r => r.projectId === projectId)
+        .reverse()
+        .slice(0, limit)
+        .map(r => ({ ...r }));
     },
     async listOpen(projectId: string) {
       return rows

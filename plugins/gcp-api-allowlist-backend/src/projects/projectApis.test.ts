@@ -45,7 +45,11 @@ function reader(
     serviceUsage: ServiceUsageClient;
     pending: Record<
       string,
-      { apisToEnable: string[]; apisToDisable: string[] }[]
+      {
+        apisToEnable: string[];
+        apisToDisable: string[];
+        status?: 'PENDING_APPROVAL' | 'MR_OPEN';
+      }[]
     >;
   }> = {},
 ) {
@@ -166,5 +170,85 @@ describe('createProjectApiReader', () => {
     );
     expect(states['allowed.googleapis.com']).toBe('PENDING_DISABLE');
     expect(states['restricted.googleapis.com']).toBe('PENDING_ENABLE');
+  });
+
+  it('shows an exception request awaiting approval without changing the live state', async () => {
+    const result = await reader({
+      pending: {
+        [PROJECT_A]: [
+          {
+            apisToEnable: ['restricted.googleapis.com'],
+            apisToDisable: [],
+            status: 'PENDING_APPROVAL',
+          },
+        ],
+      },
+    }).getProjectApis(USER, PROJECT_A, { mayToggle: true });
+    if (result.status !== 'ok') throw new Error('expected ok');
+    expect(
+      result.rows.find(r => r.service === 'restricted.googleapis.com'),
+    ).toMatchObject({
+      state: 'DISABLED',
+      reason: 'pending',
+      pendingStatus: 'PENDING_APPROVAL',
+    });
+  });
+
+  it('summarises each project for the selector: enabled, drift and pending counts', async () => {
+    const usage = createSimulatedServiceUsageClient({
+      [PROJECT_A]: ['allowed.googleapis.com', 'forbidden.googleapis.com'],
+    });
+    const failing: ServiceUsageClient = {
+      ...usage,
+      listEnabledServices: async id => {
+        if (id === PROJECT_B) throw new GcpCoreError('FORBIDDEN', 'denied');
+        return usage.listEnabledServices(id);
+      },
+    };
+    const items = await reader({
+      serviceUsage: failing,
+      pending: {
+        [PROJECT_A]: [
+          { apisToEnable: ['a.googleapis.com'], apisToDisable: [] },
+        ],
+      },
+    }).listProjectSummaries(USER);
+
+    expect(items.map(i => [i.projectId, i.summary])).toEqual([
+      [
+        PROJECT_A,
+        { status: 'ok', enabledCount: 2, driftCount: 1, pendingCount: 1 },
+      ],
+      [PROJECT_B, { status: 'unreadable' }],
+    ]);
+    expect(items[0]).toMatchObject({
+      displayName: 'Project A',
+      environment: 'dev',
+      accessLevel: 'configure',
+    });
+  });
+
+  it('summarises at most maxProjects projects and marks the others skipped', async () => {
+    const items = await reader().listProjectSummaries(USER, {
+      maxProjects: 1,
+    });
+    expect(items.map(i => i.summary?.status)).toEqual(['ok', 'skipped']);
+  });
+
+  it('marks a project whose summary fails for another reason as error, without failing the list', async () => {
+    const usage = createSimulatedServiceUsageClient({});
+    const down: ServiceUsageClient = {
+      ...usage,
+      listEnabledServices: async () => {
+        throw new GcpCoreError('UPSTREAM_UNAVAILABLE', 'down');
+      },
+    };
+    const items = await reader({ serviceUsage: down }).listProjectSummaries(
+      USER,
+    );
+    expect(items.map(i => i.summary)).toEqual([
+      { status: 'error' },
+      { status: 'error' },
+    ]);
   });
 });

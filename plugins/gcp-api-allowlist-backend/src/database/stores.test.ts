@@ -76,6 +76,7 @@ describeWithPostgres('database (PostgreSQL 16)', () => {
       mrUrl: 'https://git.example.com/mr/1',
       branch: 'backstage/api-allowlist/PROJECT_A/abc',
       itsmTicketKey: 'SIM-1',
+      mrId: '1',
       now: new Date('2026-12-06T10:01:00Z'),
     });
     await stores.changes.create({
@@ -94,6 +95,7 @@ describeWithPostgres('database (PostgreSQL 16)', () => {
       apisToEnable: ['a.googleapis.com'],
       mrUrl: 'https://git.example.com/mr/1',
       itsmTicketKey: 'SIM-1',
+      mrId: '1',
       environment: 'ENV_A',
     });
     expect((await stores.changes.listOpen('PROJECT_A')).map(c => c.id)).toEqual(

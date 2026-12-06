@@ -24,10 +24,12 @@ describeWithPostgres(
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allowlist-'));
       const catalogFile = path.join(dir, 'catalog.yaml');
       fs.writeFileSync(catalogFile, TEST_CATALOG_YAML);
+      const logger = mockServices.logger.mock();
       try {
         const { server } = await startTestBackend({
           features: [
             gcpApiAllowlistPlugin,
+            logger.factory,
             mockServices.database.factory({ knex }),
             mockServices.permissions.factory({ result: AuthorizeResult.ALLOW }),
             mockServices.httpAuth.factory({
@@ -50,6 +52,7 @@ describeWithPostgres(
                   catalog: { source: 'local', filePath: catalogFile },
                   gitops: {
                     targetRepoUrl: 'https://git.example.com/infra/gcp',
+                    autoMergeAllowedTier: true,
                   },
                 },
               },
@@ -73,6 +76,10 @@ describeWithPostgres(
         );
         expect(projects.status).toBe(200);
         expect(projects.body.items.length).toBeGreaterThan(0);
+        expect(projects.body.shadowMode).toBe(true);
+        expect(logger.warn).toHaveBeenCalledWith(
+          expect.stringContaining('autoMergeAllowedTier is not supported yet'),
+        );
 
         const id = projects.body.items[0].projectId;
         const apis = await request(server).get(
@@ -84,6 +91,21 @@ describeWithPostgres(
           apis.body.rows.find((r: any) => r.service === 'locked.googleapis.com')
             ?.state,
         ).toBe('ENABLED');
+
+        const exception = await request(server)
+          .post(`/api/gcp-api-allowlist/v1/projects/${id}/exceptions`)
+          .send({
+            service: 'restricted.googleapis.com',
+            justification: 'models, spend, data class',
+          });
+        // The simulated resolver grants this user (no group) read access only: the route is wired and refuses.
+        expect(exception.status).toBe(403);
+        expect(exception.body.error.code).toBe('FORBIDDEN');
+        const history = await request(server).get(
+          `/api/gcp-api-allowlist/v1/projects/${id}/history`,
+        );
+        expect(history.status).toBe(200);
+        expect(history.body.items).toEqual([]);
       } finally {
         fs.rmSync(dir, { recursive: true, force: true });
         await drop();

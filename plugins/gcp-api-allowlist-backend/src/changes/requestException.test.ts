@@ -1,0 +1,134 @@
+import {
+  createInMemoryAuditLog,
+  createSimulatedProjectAccessResolver,
+  createSimulatedServiceUsageClient,
+} from '@belayline/backstage-plugin-gcp-core-node';
+import { testCatalog } from '../database/testFixtures';
+import { createProjectApiReader } from '../projects/projectApis';
+import { createMemoryChangeStore } from './memoryChanges';
+import { createExceptionRequester } from './requestException';
+
+const PROJECT_A = 'proj-a';
+const USER = { email: 'dev@example.com', userGroups: ['team-a@example.com'] };
+const NOW = new Date('2026-12-06T10:00:00Z');
+
+function setup(level: 'configure' | 'read' = 'configure') {
+  const changes = createMemoryChangeStore();
+  const audit = createInMemoryAuditLog({ now: () => NOW });
+  const reader = createProjectApiReader({
+    projects: createSimulatedProjectAccessResolver({
+      everyoneReads: false,
+      projects: [
+        {
+          projectId: PROJECT_A,
+          displayName: 'A',
+          environment: 'dev',
+          labels: {},
+          grants: [{ principal: 'team-a@example.com', level }],
+        },
+      ],
+    }),
+    serviceUsage: createSimulatedServiceUsageClient({
+      [PROJECT_A]: ['locked.googleapis.com'],
+    }),
+    catalog: () => testCatalog(),
+    openChanges: id => changes.listOpen(id),
+    activeExceptions: async () => [],
+    ignoreServices: [],
+    now: () => NOW,
+  });
+  const requester = createExceptionRequester({
+    reader,
+    changes,
+    audit,
+    now: () => NOW,
+  });
+  return { changes, audit, requester };
+}
+
+describe('createExceptionRequester', () => {
+  it('records a PENDING_APPROVAL exception request with its justification and audits it', async () => {
+    const { requester, changes, audit } = setup();
+    const { request } = await requester.request(
+      USER,
+      PROJECT_A,
+      {
+        service: 'restricted.googleapis.com',
+        justification: 'Models X, 100/month, internal data',
+      },
+      { mayToggle: true },
+    );
+
+    expect(request).toMatchObject({
+      projectId: PROJECT_A,
+      environment: 'dev',
+      kind: 'EXCEPTION',
+      status: 'PENDING_APPROVAL',
+      apisToEnable: ['restricted.googleapis.com'],
+      apisToDisable: [],
+      justification: 'Models X, 100/month, internal data',
+      actorEmail: 'dev@example.com',
+    });
+    expect(changes.rows).toHaveLength(1);
+    const { items } = await audit.list({});
+    expect(items[0]).toMatchObject({
+      actor: 'dev@example.com',
+      action: 'gcp-api-allowlist.exception.request',
+      target: PROJECT_A,
+      dryRun: false,
+    });
+  });
+
+  it('refuses a second request for the same API while one is pending (CONFLICT)', async () => {
+    const { requester } = setup();
+    const body = {
+      service: 'restricted.googleapis.com',
+      justification: 'why',
+    };
+    await requester.request(USER, PROJECT_A, body, { mayToggle: true });
+    await expect(
+      requester.request(USER, PROJECT_A, body, { mayToggle: true }),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      details: { reason: 'duplicate-pending' },
+    });
+  });
+
+  it.each([
+    ['allowed.googleapis.com', 'not-restricted'],
+    ['forbidden.googleapis.com', 'not-restricted'],
+    ['unknown.googleapis.com', 'unknown-service'],
+  ])('refuses %s with INVALID_REQUEST (%s)', async (service, reason) => {
+    const { requester, changes } = setup();
+    await expect(
+      requester.request(
+        USER,
+        PROJECT_A,
+        { service, justification: 'why' },
+        { mayToggle: true },
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_REQUEST', details: { reason } });
+    expect(changes.rows).toHaveLength(0);
+  });
+
+  it('refuses a user without configure access or without the toggle permission (FORBIDDEN)', async () => {
+    const readOnly = setup('read');
+    await expect(
+      readOnly.requester.request(
+        USER,
+        PROJECT_A,
+        { service: 'restricted.googleapis.com', justification: 'why' },
+        { mayToggle: true },
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const noPermission = setup();
+    await expect(
+      noPermission.requester.request(
+        USER,
+        PROJECT_A,
+        { service: 'restricted.googleapis.com', justification: 'why' },
+        { mayToggle: false },
+      ),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+});

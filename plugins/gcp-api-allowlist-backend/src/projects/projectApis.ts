@@ -1,9 +1,15 @@
 import {
+  AllowlistProject,
+  classifyDrift,
   ApiException,
+  ChangeRequestStatus,
   LoadedCatalog,
   mergeProjectApis,
   MergedApiRow,
   PendingChange,
+  PendingStatus,
+  ProjectListItem,
+  ProjectSummary,
 } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
 import {
   GcpCoreError,
@@ -48,9 +54,13 @@ export function createProjectApiReader(options: {
   projects: GcpProjectAccessResolver;
   serviceUsage: ServiceUsageClient;
   catalog: () => LoadedCatalog | undefined;
-  openChanges: (
-    projectId: string,
-  ) => Promise<Array<{ apisToEnable: string[]; apisToDisable: string[] }>>;
+  openChanges: (projectId: string) => Promise<
+    Array<{
+      apisToEnable: string[];
+      apisToDisable: string[];
+      status?: ChangeRequestStatus;
+    }>
+  >;
   activeExceptions: (projectId: string, now: Date) => Promise<ApiException[]>;
   ignoreServices: readonly string[];
   now?: () => Date;
@@ -112,16 +122,22 @@ export function createProjectApiReader(options: {
       options.openChanges(projectId),
       options.activeExceptions(projectId, at),
     ]);
-    const pending: PendingChange[] = open.flatMap(change => [
-      ...change.apisToEnable.map(service => ({
-        service,
-        action: 'enable' as const,
-      })),
-      ...change.apisToDisable.map(service => ({
-        service,
-        action: 'disable' as const,
-      })),
-    ]);
+    const pending: PendingChange[] = open.flatMap(change => {
+      const status: PendingStatus =
+        change.status === 'PENDING_APPROVAL' ? 'PENDING_APPROVAL' : 'MR_OPEN';
+      return [
+        ...change.apisToEnable.map(service => ({
+          service,
+          action: 'enable' as const,
+          status,
+        })),
+        ...change.apisToDisable.map(service => ({
+          service,
+          action: 'disable' as const,
+          status,
+        })),
+      ];
+    });
     const catalog = options.catalog();
     return {
       status: 'ok',
@@ -141,7 +157,83 @@ export function createProjectApiReader(options: {
     };
   }
 
-  return { listProjects, findProject, getProjectApis };
+  async function summarise(project: ScopedGcpProject): Promise<ProjectSummary> {
+    let enabledServices: string[];
+    try {
+      enabledServices = await options.serviceUsage.listEnabledServices(
+        project.projectId,
+      );
+    } catch (error) {
+      return error instanceof GcpCoreError && error.code === 'FORBIDDEN'
+        ? { status: 'unreadable' }
+        : { status: 'error' };
+    }
+    const at = now();
+    const [open, exceptions] = await Promise.all([
+      options.openChanges(project.projectId),
+      options.activeExceptions(project.projectId, at),
+    ]);
+    const driftCount = classifyDrift({
+      enabledServices,
+      catalog: options.catalog(),
+      exceptions,
+      now: at,
+      ignoreServices: options.ignoreServices,
+    }).length;
+    return {
+      status: 'ok',
+      enabledCount: new Set(enabledServices.map(s => s.toLowerCase())).size,
+      driftCount,
+      pendingCount: open.length,
+    };
+  }
+
+  /**
+   * The project selector (spec §4.2 item 1): the user's projects with their environment, enabled API count, drift
+   * count and open requests. Live reads are bounded: at most `maxProjects` summaries (the others are `skipped`),
+   * `concurrency` at a time. A project that cannot be read does not fail the list.
+   */
+  async function listProjectSummaries(
+    user: UserScope,
+    limits: { maxProjects?: number; concurrency?: number } = {},
+  ): Promise<ProjectListItem[]> {
+    const maxProjects = limits.maxProjects ?? 50;
+    const concurrency = Math.max(1, limits.concurrency ?? 4);
+    const projects = await listProjects(user);
+    const summaries: ProjectSummary[] = projects.map(() => ({
+      status: 'skipped',
+    }));
+    let next = 0;
+    const worker = async () => {
+      while (next < Math.min(maxProjects, projects.length)) {
+        const index = next++;
+        try {
+          summaries[index] = await summarise(projects[index]);
+        } catch {
+          summaries[index] = { status: 'error' };
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, worker));
+    return projects.map((project, index) => ({
+      ...toAllowlistProject(project),
+      summary: summaries[index],
+    }));
+  }
+
+  return { listProjects, findProject, getProjectApis, listProjectSummaries };
+}
+
+/** The project fields the REST contract exposes (labels, owners and billing stay on the server). */
+export function toAllowlistProject(
+  project: ScopedGcpProject,
+): AllowlistProject {
+  return {
+    projectId: project.projectId,
+    displayName: project.displayName,
+    ...(project.environment ? { environment: project.environment } : {}),
+    accessLevel: project.accessLevel,
+  };
 }
 
 export type ProjectApiReader = ReturnType<typeof createProjectApiReader>;

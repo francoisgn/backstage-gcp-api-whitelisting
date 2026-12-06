@@ -1,6 +1,8 @@
 import {
   ApiException,
   API_TIERS,
+  ChangeRequestStatus,
+  ChangeRequestView,
   ApiTier,
   CatalogEntry,
   CatalogIssue,
@@ -8,13 +10,8 @@ import {
 } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
 import type { Knex } from 'knex';
 
-/** Status of a change request (spec §6.1). */
-export type ChangeRequestStatus =
-  | 'PENDING_APPROVAL'
-  | 'MR_OPEN'
-  | 'APPLIED'
-  | 'REJECTED'
-  | 'FAILED';
+/** Status of a change request (spec §6.1), from the REST contract. */
+export type { ChangeRequestStatus };
 
 /** Requests still open: they block a new change on the same services. */
 export const OPEN_STATUSES: ChangeRequestStatus[] = [
@@ -22,27 +19,8 @@ export const OPEN_STATUSES: ChangeRequestStatus[] = [
   'MR_OPEN',
 ];
 
-export interface ChangeRequest {
-  id: string;
-  projectId: string;
-  environment?: string;
-  actorEmail: string;
-  kind: 'SELF_SERVICE' | 'EXCEPTION';
-  apisToEnable: string[];
-  apisToDisable: string[];
-  justification?: string;
-  status: ChangeRequestStatus;
-  approvedBy?: string;
-  decisionReason?: string;
-  branch?: string;
-  mrUrl?: string;
-  pipelineUrl?: string;
-  itsmTicketKey?: string;
-  itsmTicketUrl?: string;
-  shadow: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
+/** A stored change request: the REST view of the contract. */
+export type ChangeRequest = ChangeRequestView;
 
 export interface NewChangeRequest {
   projectId: string;
@@ -64,6 +42,7 @@ export type ChangeRequestUpdate = Partial<
     | 'approvedBy'
     | 'decisionReason'
     | 'branch'
+    | 'mrId'
     | 'mrUrl'
     | 'pipelineUrl'
     | 'itsmTicketKey'
@@ -106,6 +85,7 @@ function toChangeRequest(row: any): ChangeRequest {
     ['approvedBy', row.approved_by],
     ['decisionReason', row.decision_reason],
     ['branch', row.branch],
+    ['mrId', row.mr_id],
     ['mrUrl', row.mr_url],
     ['pipelineUrl', row.pipeline_url],
     ['itsmTicketKey', row.itsm_ticket_key],
@@ -238,6 +218,7 @@ export function createStores(knex: Knex) {
         ['approvedBy', 'approved_by'],
         ['decisionReason', 'decision_reason'],
         ['branch', 'branch'],
+        ['mrId', 'mr_id'],
         ['mrUrl', 'mr_url'],
         ['pipelineUrl', 'pipeline_url'],
         ['itsmTicketKey', 'itsm_ticket_key'],

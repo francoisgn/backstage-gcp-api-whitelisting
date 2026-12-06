@@ -251,6 +251,7 @@ export function createChangeSubmitter(options: {
     }
 
     const mrUrl = written.result.changeRequest?.url;
+    const mrId = written.result.changeRequest?.id;
     const row = await options.changes.create({
       ...base,
       status: 'MR_OPEN',
@@ -262,11 +263,12 @@ export function createChangeSubmitter(options: {
     }
     await options.changes.update(row.id, {
       branch,
+      mrId,
       mrUrl,
       ...ticket,
       now: now(),
     });
-    return { request: { ...row, branch, mrUrl, ...ticket }, diff };
+    return { request: { ...row, branch, mrId, mrUrl, ...ticket }, diff };
   }
 
   async function recordInItsm(

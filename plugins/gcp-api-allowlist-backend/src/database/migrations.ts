@@ -103,6 +103,19 @@ const MIGRATIONS: Record<string, Knex.Migration> = {
       }
     },
   },
+  // LOT-002: the merge or pull request id at the provider, to follow its state and pipeline (spec §4.2 item 4).
+  '20261207_002_change_request_mr_id': {
+    async up(knex) {
+      await knex.schema.alterTable('api_change_requests', t => {
+        t.string('mr_id', 64).nullable();
+      });
+    },
+    async down(knex) {
+      await knex.schema.alterTable('api_change_requests', t => {
+        t.dropColumn('mr_id');
+      });
+    },
+  },
 };
 
 const source: Knex.MigrationSource<string> = {

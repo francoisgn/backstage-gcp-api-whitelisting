@@ -8,9 +8,14 @@ import {
   BasicPermission,
 } from '@backstage/plugin-permission-common';
 import {
+  changeBatchRequestSchema,
+  exceptionRequestSchema,
   gcpApiAllowlistAdminManagePermission,
   gcpApiAllowlistProjectReadPermission,
   gcpApiAllowlistProjectTogglePermission,
+  HistoryItem,
+  ProjectApisResponse,
+  ProjectsResponse,
 } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
 import {
   GcpCoreError,
@@ -22,21 +27,12 @@ import { z } from 'zod';
 import type { CatalogSnapshot } from '../catalog/catalogSync';
 import type { ChangeSubmitter } from '../changes/submitChanges';
 import type { JobResult } from '../database/jobs';
-import type { ChangeRequest } from '../database/stores';
-import type { ProjectApiReader, UserScope } from '../projects/projectApis';
-
-const changeBatchSchema = z.strictObject({
-  toggles: z
-    .array(
-      z.strictObject({
-        service: z.string().min(1).max(255),
-        enable: z.boolean(),
-      }),
-    )
-    .min(1)
-    .max(200),
-  reason: z.string().max(2000).optional(),
-});
+import type { ExceptionRequester } from '../changes/requestException';
+import {
+  ProjectApiReader,
+  toAllowlistProject,
+  UserScope,
+} from '../projects/projectApis';
 
 // Project ID shape: 6 to 30 characters, lowercase letters, digits and hyphens, starting with a letter, not ending
 // with a hyphen (https://docs.cloud.google.com/resource-manager/docs/creating-managing-projects).
@@ -63,7 +59,10 @@ export function createApiRouter(options: {
   identity: UserIdentityResolver;
   reader: ProjectApiReader;
   submitter: ChangeSubmitter;
-  history: (projectId: string, limit: number) => Promise<ChangeRequest[]>;
+  exceptions: ExceptionRequester;
+  history: (projectId: string, limit: number) => Promise<HistoryItem[]>;
+  /** Effective shadow mode, shown to users as a dry-run banner. */
+  shadowMode: boolean;
   catalog: () => CatalogSnapshot;
   syncCatalog: () => Promise<JobResult>;
   logger: LoggerService;
@@ -123,7 +122,11 @@ export function createApiRouter(options: {
     '/v1/projects',
     handle(async (req, res) => {
       const user = await requireUser(req, gcpApiAllowlistProjectReadPermission);
-      res.json({ items: await options.reader.listProjects(user) });
+      const body: ProjectsResponse = {
+        items: await options.reader.listProjectSummaries(user),
+        shadowMode: options.shadowMode,
+      };
+      res.json(body);
     }),
   );
 
@@ -132,11 +135,14 @@ export function createApiRouter(options: {
     handle(async (req, res) => {
       const user = await requireUser(req, gcpApiAllowlistProjectReadPermission);
       const toggle = await allowed(req, gcpApiAllowlistProjectTogglePermission);
-      res.json(
-        await options.reader.getProjectApis(user, projectId(req), {
-          mayToggle: toggle.ok,
-        }),
-      );
+      const apis = await options.reader.getProjectApis(user, projectId(req), {
+        mayToggle: toggle.ok,
+      });
+      const body: ProjectApisResponse = {
+        ...apis,
+        project: toAllowlistProject(apis.project),
+      };
+      res.json(body);
     }),
   );
 
@@ -148,9 +154,26 @@ export function createApiRouter(options: {
         gcpApiAllowlistProjectTogglePermission,
       );
       const id = projectId(req);
-      const body = changeBatchSchema.safeParse(req.body);
+      const body = changeBatchRequestSchema.safeParse(req.body);
       if (!body.success) throw invalidRequest(body.error);
       const result = await options.submitter.submit(user, id, body.data, {
+        mayToggle: true,
+      });
+      res.status(201).json(result);
+    }),
+  );
+
+  router.post(
+    '/v1/projects/:projectId/exceptions',
+    handle(async (req, res) => {
+      const user = await requireUser(
+        req,
+        gcpApiAllowlistProjectTogglePermission,
+      );
+      const id = projectId(req);
+      const body = exceptionRequestSchema.safeParse(req.body);
+      if (!body.success) throw invalidRequest(body.error);
+      const result = await options.exceptions.request(user, id, body.data, {
         mayToggle: true,
       });
       res.status(201).json(result);
