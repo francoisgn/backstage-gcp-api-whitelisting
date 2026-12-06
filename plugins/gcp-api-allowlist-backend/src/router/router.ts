@@ -240,8 +240,8 @@ export function createApiRouter(options: {
         });
         return;
       }
-      // body-parser errors of express.json(): a client error, never an unexpected one.
-      // https://github.com/expressjs/body-parser#errors
+      // body-parser errors of express.json() (`type` values listed in the "Errors" section of the body-parser
+      // README, package `body-parser`): a client error, never an unexpected one.
       const bodyError = (error as { type?: unknown } | undefined)?.type;
       if (bodyError === 'entity.parse.failed') {
         res.status(400).json(
