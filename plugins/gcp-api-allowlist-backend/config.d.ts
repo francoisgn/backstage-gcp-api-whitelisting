@@ -72,6 +72,7 @@ export interface Config {
       variableName?: string;
       /**
        * Ask the Git provider to merge the request automatically once its pipeline passes, for `allowed` APIs only.
+       * Not applied yet: gcp-core's GitOps provider has no auto-merge option; `true` logs a warning (ADR 0006).
        * @default false
        */
       autoMergeAllowedTier?: boolean;

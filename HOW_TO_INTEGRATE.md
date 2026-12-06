@@ -42,7 +42,8 @@ service account, a permission, a repository or a ticket project. Never write a c
    name. If no built-in patcher fits (`tfvars-list`, `yaml-list`, `json-list`), stop: a custom patcher is a backend
    module (`templates/backend-wiring.ts`), and the gap is reported upstream first (Phase 7).
 5. **Git and pipeline**: which branch receives requests, whether the pipeline applies on merge, whether auto-merge
-   is allowed for the `allowed` tier. Stop and ask before enabling `autoMergeAllowedTier`.
+   is allowed for the `allowed` tier. Stop and ask before enabling `autoMergeAllowedTier`; today it only logs a warning
+   and merge requests wait for review (ADR 0006, #34).
 6. **ITSM**: whether changes are recorded (Jira Data Center or Cloud, issues, webhook) and in which project.
 
 ## Phase 2. Write the catalog
@@ -92,9 +93,12 @@ The backend needs:
 2. An admin runs `POST /api/gcp-api-allowlist/v1/super/catalog/sync` (or waits for `catalog.syncScheduleCron`); then
    `GET /api/gcp-api-allowlist/v1/catalog` shows the entries, the version (the commit SHA that last changed the catalog
    file for `source: git`, a content digest `sha256:…` for `source: local`) and the last attempt, with no validation issue.
-3. In shadow mode, stage a toggle on a test project and apply: the audit log shows `shadow_skip` with the exact diff
+3. Open `/gcp-api-allowlist` as a user with `configure` on a test project: the project appears with its environment,
+   enabled API count and drift warning; selecting it puts `?project=<project-id>` in the URL and shows the
+   switchboard by category. A user with `read` only sees disabled switches with the reason.
+4. In shadow mode, stage a toggle on a test project and apply: the audit log shows `shadow_skip` with the exact diff
    that would have been committed. Review the diff with the IaC owner.
-4. Only then set `shadowMode: false` (an operator decision) and repeat with one real request.
+5. Only then set `shadowMode: false` (an operator decision) and repeat with one real request.
 
 ## Phase 7. Report upstream
 

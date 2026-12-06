@@ -60,7 +60,7 @@ whitelisting tool; this project says allowlist. Status: **pre-alpha, LOT-001 in 
 | Lot | Scope | State | Issue / PR |
 |---|---|---|---|
 | LOT-001 | M1 Backend core: catalog contract and loader, engines, patchers, schema, gcp-core wiring | 🟠 in review | #1 |
-| LOT-002 | M2 Self-service UI: project selector, switchboard, batch review, GitOps submission, exceptions | ⚪ to do | #2 |
+| LOT-002 | M2 Self-service UI: project selector, switchboard, batch review, GitOps submission, exceptions | 🔵 in progress | #2 |
 | LOT-003 | M3 Admin governance UI: exception queue, drift scan and remediation, sync status, audit log | ⚪ to do | #3 |
 | LOT-004 | M4 BI, KPIs, CSV exports, OpenAPI, PostgreSQL end-to-end tests | ⚪ to do | #4 |
 <!-- harness:end progress -->

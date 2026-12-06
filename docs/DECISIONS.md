@@ -32,5 +32,6 @@ bind until the operator accepts them; the accepted one moves to the table above 
 table because `.harness/scripts/decisions-check.py` knows no `proposed` status.
 
 - 2026-12-06 · `patcher.json-path` · The `json-list` patcher takes a dotted path of object keys, not a full JSONPath (spec §2 names `json-path`, §5 `json-list`); ADR 0005. Source: Agent proposal, 2026-12-06. Status: proposed.
+- 2026-12-06 · `gitops.auto-merge` · `autoMergeAllowedTier: true` logs a warning and merge requests wait for review until gcp-core's GitOps provider can ask for auto-merge (spec §6.3); ADR 0006, #34. Source: Agent proposal, 2026-12-06. Status: proposed.
 - 2026-12-06 · `catalog.api-version` · The catalog is `apiVersion: gcp-api-allowlist.backstage.io/v1`, `kind: ApiAllowlistCatalog`; the spec's whitelist names are read as deprecated aliases; ADR 0004. Source: Agent proposal, 2026-12-06. Status: proposed.
 - 2026-12-06 · `catalog.tiers` · The catalog has four tiers, `allowed`, `restricted`, `forbidden` and `locked` (enabled by the platform baseline, never toggled by self-service); ADR 0004. Source: Agent proposal, 2026-12-06 (spec §4.1 uses `locked` outside its enum). Status: proposed.

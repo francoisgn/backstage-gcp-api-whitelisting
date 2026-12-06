@@ -10,10 +10,11 @@ Backend of the GCP API allowlist plugin (New Backend System). Routes under `/api
 |---|---|---|
 | `GET /v1/health` | none (unauthenticated) | `status` `ok` or `degraded`, `shadowMode`, `modes`, `checks` (codes only) |
 | `GET /v1/catalog` | `gcp.apiallowlist.project.read` | active catalog, version, last sync attempt |
-| `GET /v1/projects` | `gcp.apiallowlist.project.read` | projects where gcp-core grants `read` or higher |
+| `GET /v1/projects` | `gcp.apiallowlist.project.read` | projects where gcp-core grants `read` or higher, with enabled, drift and open-request counts, and `shadowMode` |
 | `GET /v1/projects/:projectId/apis` | `gcp.apiallowlist.project.read` | switchboard rows; toggles need `.project.toggle` and `configure` |
 | `POST /v1/projects/:projectId/changes` | `gcp.apiallowlist.project.toggle` | `{ toggles: [{ service, enable }], reason? }` → 201 |
-| `GET /v1/projects/:projectId/history` | `gcp.apiallowlist.project.read` | last 50 change requests |
+| `POST /v1/projects/:projectId/exceptions` | `gcp.apiallowlist.project.toggle` | `{ service, justification }` for a `restricted` API → 201, `PENDING_APPROVAL` |
+| `GET /v1/projects/:projectId/history` | `gcp.apiallowlist.project.read` | last 50 change requests, with the GitOps status (MR, pipeline) refreshed from the provider |
 | `POST /v1/super/catalog/sync` | `gcp.apiallowlist.admin.manage` | 409 `CONFLICT` while a sync runs |
 
 Errors use gcp-core's envelope `{ "error": { "code", "message", "details"? } }`. A project outside the user's scope

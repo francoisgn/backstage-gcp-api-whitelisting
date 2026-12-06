@@ -8,6 +8,7 @@ url-host  *  docs.cloud.google.com  # Google Cloud official documentation (curre
 url-host  *  cloud.google.com  # Google Cloud official documentation (product pages, the spec's docsUrl example)
 url-host  *  backstage.io  # Backstage official documentation
 url-host  *  docs.github.com  # GitHub official documentation
+url-host  *  docs.gitlab.com  # GitLab official documentation (GitLab is a supported GitOps provider)
 url-host  *  yarnpkg.com  # Yarn official documentation
 url-host  .coderabbit.yaml  docs.coderabbit.ai  # CodeRabbit configuration reference cited by its configuration file
 # GitHub: one entry per owner (the text is github.com/<owner>), so no adopter organisation slips in.

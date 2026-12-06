@@ -18,5 +18,6 @@ ADRs; a deviation from the spec ([docs/spec/](../spec/gcp-api-allowlist-spec.md)
 | [0003](0003-configuration-as-code-and-genericity.md) | Configuration as code and genericity: nothing company-specific in the repository | Accepted |
 | [0004](0004-catalog-contract.md) | The allowlist catalog contract: apiVersion, the `locked` tier, JSON Schema, whitelist alias | Proposed |
 | [0005](0005-pure-engines-and-patchers.md) | Pure engines and deterministic GitOps patchers | Accepted |
+| [0006](0006-auto-merge-not-yet-supported.md) | `autoMergeAllowedTier` read but not applied until gcp-core can ask for auto-merge | Proposed |
 
 The lot plan that implements these decisions is [`docs/LOTS.md`](../LOTS.md).
