@@ -46,6 +46,10 @@ export function trackGitOps(
     id: provider.id,
     readFile: (repository, path, ref) =>
       call('readFile', () => provider.readFile(repository, path, ref)),
+    readFileVersion: (repository, path, ref) =>
+      call('readFileVersion', () =>
+        provider.readFileVersion(repository, path, ref),
+      ),
     openChangeRequest: input =>
       call('openChangeRequest', () => provider.openChangeRequest(input)),
     getChangeRequestState: ref =>

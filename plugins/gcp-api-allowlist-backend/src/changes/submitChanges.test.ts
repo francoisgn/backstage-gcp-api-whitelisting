@@ -164,10 +164,13 @@ describe('createChangeSubmitter', () => {
     expect(result.request).toMatchObject({ shadow: true });
     expect(await changes.listOpen(PROJECT_A)).toEqual([]);
     const entry = audit.entries.find(e => e.dryRun);
+    const base = await gitops.readFileVersion(REPO, FILE);
     expect(entry?.details).toMatchObject({
       outcome: 'shadow_skip',
       file: FILE,
+      baseCommitSha: base?.commitSha,
     });
+    expect(base?.commitSha).toMatch(/^[0-9a-f]{40}$/);
     expect(String(entry?.details?.after)).toContain('"allowed.googleapis.com"');
   });
 
@@ -253,7 +256,7 @@ describe('createChangeSubmitter', () => {
   it('records a FAILED row and an audit entry when the IaC file cannot be read, without the provider text', async () => {
     const failing: GcpGitOpsProvider = {
       ...createSimulatedGitOpsProvider(),
-      readFile: async () => {
+      readFileVersion: async () => {
         throw new Error('GET https://user:SECRET-TOKEN@git.example.com failed');
       },
     };

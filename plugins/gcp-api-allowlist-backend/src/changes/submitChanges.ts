@@ -9,7 +9,10 @@ import {
   GcpApiGitOpsPatcher,
   PatchError,
 } from '@belayline/backstage-plugin-gcp-api-allowlist-node';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import {
+  GcpCoreError,
+  safeErrorSummary,
+} from '@belayline/backstage-plugin-gcp-core-common';
 import {
   AuditLog,
   GcpGitOpsProvider,
@@ -52,8 +55,9 @@ export function sanitizeProviderError(
   error: unknown,
   reason: string,
 ): GcpCoreError {
+  // gcp-core's safeErrorSummary reads the suite code across package copies; its redacted text is not kept either.
   const code =
-    error instanceof GcpCoreError && error.code === 'UPSTREAM_UNAVAILABLE'
+    safeErrorSummary(error).code === 'UPSTREAM_UNAVAILABLE'
       ? 'UPSTREAM_UNAVAILABLE'
       : 'UPSTREAM_ERROR';
   return new GcpCoreError(code, 'the GitOps provider failed', { reason });
@@ -249,14 +253,18 @@ export function createChangeSubmitter(options: {
       throw error;
     }
 
+    // The patch base: content and the commit that last changed it (gcp-core readFileVersion), recorded in the audit
+    // so that a reviewer sees which version of the file the diff applies to. A missing file starts empty.
     let before: string;
+    let baseCommitSha: string | undefined;
     try {
-      before =
-        (await options.gitops.readFile(
-          settings.repository,
-          path,
-          settings.targetBranch,
-        )) ?? '';
+      const version = await options.gitops.readFileVersion(
+        settings.repository,
+        path,
+        settings.targetBranch,
+      );
+      before = version?.content ?? '';
+      baseCommitSha = version?.commitSha;
     } catch (error) {
       return fail(sanitizeProviderError(error, 'read-failed'), 'read-failed', {
         file: path,
@@ -317,6 +325,7 @@ export function createChangeSubmitter(options: {
         details: {
           branch,
           file: path,
+          ...(baseCommitSha ? { baseCommitSha } : {}),
           apisToEnable: diff.apisToEnable,
           apisToDisable: diff.apisToDisable,
           ...(settings.shadowMode ? { before, after } : {}),

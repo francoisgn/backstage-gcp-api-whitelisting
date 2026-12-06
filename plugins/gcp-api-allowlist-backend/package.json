@@ -44,8 +44,8 @@
     "@backstage/plugin-permission-common": "^0.9.13",
     "@belayline/backstage-plugin-gcp-api-allowlist-common": "workspace:^",
     "@belayline/backstage-plugin-gcp-api-allowlist-node": "workspace:^",
-    "@belayline/backstage-plugin-gcp-core-common": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-common&commit=91b3493370ae11ecd2a92c07b43fdf50a9286318",
-    "@belayline/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-node&commit=91b3493370ae11ecd2a92c07b43fdf50a9286318",
+    "@belayline/backstage-plugin-gcp-core-common": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-common&commit=883d29201ea63ee37084928fb522cbad9881b490",
+    "@belayline/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-node&commit=883d29201ea63ee37084928fb522cbad9881b490",
     "express": "^4.22.1",
     "knex": "^3.0.0",
     "zod": "^4.6.7"

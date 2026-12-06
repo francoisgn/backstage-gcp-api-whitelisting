@@ -26,8 +26,7 @@ export function repositoryFromUrl(url: string): string {
 
 /**
  * `git`: the catalog file of the catalog repository, read through the gcp-core GitOps provider (its credentials,
- * its host). The provider returns no commit SHA (gcp-core at commit 606caaa): the sync records a content digest
- * instead.
+ * its host) with `readFileVersion`: the version recorded is the SHA of the last commit that changed the file.
  */
 export function createGitCatalogSource(options: {
   gitops: GcpGitOpsProvider;
@@ -40,15 +39,15 @@ export function createGitCatalogSource(options: {
     describe: () =>
       `${repository} branch ${options.branch}, file ${options.filePath} (${options.gitops.id})`,
     async read() {
-      const text = await options.gitops.readFile(
+      const version = await options.gitops.readFileVersion(
         repository,
         options.filePath,
         options.branch,
       );
-      if (text === undefined) {
+      if (version === undefined) {
         throw new Error(`catalog file not found: ${options.filePath}`);
       }
-      return { text };
+      return { text: version.content, commitSha: version.commitSha };
     },
   };
 }

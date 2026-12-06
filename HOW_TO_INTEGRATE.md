@@ -90,8 +90,8 @@ The backend needs:
    backend), `catalog: missing` (no catalog synced yet) or `stale` (the last sync was invalid or failed, the last
    known good one is served), `resolver: failing` (the last gcp-core project access call failed).
 2. An admin runs `POST /api/gcp-api-allowlist/v1/super/catalog/sync` (or waits for `catalog.syncScheduleCron`); then
-   `GET /api/gcp-api-allowlist/v1/catalog` shows the entries, the version (a content digest `sha256:…` while the
-   gcp-core GitOps provider returns no commit SHA) and the last attempt, with no validation issue.
+   `GET /api/gcp-api-allowlist/v1/catalog` shows the entries, the version (the commit SHA that last changed the catalog
+   file for `source: git`, a content digest `sha256:…` for `source: local`) and the last attempt, with no validation issue.
 3. In shadow mode, stage a toggle on a test project and apply: the audit log shows `shadow_skip` with the exact diff
    that would have been committed. Review the diff with the IaC owner.
 4. Only then set `shadowMode: false` (an operator decision) and repeat with one real request.

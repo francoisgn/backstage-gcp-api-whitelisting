@@ -20,7 +20,7 @@ describe('catalog sources', () => {
     fs.rmSync(dir, { recursive: true });
   });
 
-  it('reads a file of the catalog repository through the gcp-core GitOps provider', async () => {
+  it('reads a file of the catalog repository and its commit through the gcp-core GitOps provider', async () => {
     const gitops = createSimulatedGitOpsProvider({
       files: {
         'platform/gcp-api-catalog': { 'apis/allowlist.yaml': 'apis: []\n' },
@@ -33,7 +33,15 @@ describe('catalog sources', () => {
       filePath: 'apis/allowlist.yaml',
     });
 
-    await expect(source.read()).resolves.toEqual({ text: 'apis: []\n' });
+    const version = await gitops.readFileVersion(
+      'platform/gcp-api-catalog',
+      'apis/allowlist.yaml',
+    );
+    await expect(source.read()).resolves.toEqual({
+      text: 'apis: []\n',
+      commitSha: version?.commitSha,
+    });
+    expect(version?.commitSha).toMatch(/^[0-9a-f]{40}$/);
   });
 
   it('fails when the file is absent', async () => {
