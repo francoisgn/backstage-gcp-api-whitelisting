@@ -279,6 +279,34 @@ describe('createApiRouter', () => {
     expect(JSON.stringify(res.body)).not.toContain('secret-value-xyz');
   });
 
+  it('answers 400 for a malformed JSON body, not 500', async () => {
+    const { server } = app({ allow: ALL });
+    const res = await request(server)
+      .post(`/v1/projects/${PROJECT_A}/changes`)
+      .set('Content-Type', 'application/json')
+      .send('{"toggles": [');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatchObject({
+      code: 'INVALID_REQUEST',
+      details: { reason: 'malformed-body' },
+    });
+  });
+
+  it('answers 413 for a body over the size limit, not 500', async () => {
+    const { server } = app({ allow: ALL });
+    const res = await request(server)
+      .post(`/v1/projects/${PROJECT_A}/changes`)
+      .send({
+        toggles: [{ service: 'allowed.googleapis.com', enable: true }],
+        reason: 'x'.repeat(70 * 1024),
+      });
+    expect(res.status).toBe(413);
+    expect(res.body.error).toMatchObject({
+      code: 'INVALID_REQUEST',
+      details: { reason: 'body-too-large' },
+    });
+  });
+
   it('answers 403 on a change without the toggle permission', async () => {
     const { server } = app({ allow: READ_ONLY });
     const res = await request(server)

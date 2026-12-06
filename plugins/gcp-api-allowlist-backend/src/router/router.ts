@@ -240,6 +240,29 @@ export function createApiRouter(options: {
         });
         return;
       }
+      // body-parser errors of express.json(): a client error, never an unexpected one.
+      // https://github.com/expressjs/body-parser#errors
+      const bodyError = (error as { type?: unknown } | undefined)?.type;
+      if (bodyError === 'entity.parse.failed') {
+        res.status(400).json(
+          toErrorBody(
+            new GcpCoreError('INVALID_REQUEST', 'the body is not valid JSON', {
+              reason: 'malformed-body',
+            }),
+          ),
+        );
+        return;
+      }
+      if (bodyError === 'entity.too.large') {
+        res.status(413).json(
+          toErrorBody(
+            new GcpCoreError('INVALID_REQUEST', 'the body is too large', {
+              reason: 'body-too-large',
+            }),
+          ),
+        );
+        return;
+      }
       if (!(error instanceof GcpCoreError)) {
         // Backstage auth errors (NotAllowedError, AuthenticationError) keep their status; others are 500.
         const name = (error as { name?: string })?.name;
