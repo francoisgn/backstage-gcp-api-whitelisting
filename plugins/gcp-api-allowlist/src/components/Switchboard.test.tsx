@@ -101,6 +101,49 @@ describe('Switchboard', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('shows the live state of every row as text, with or without a control', () => {
+    renderBoard();
+    expect(within(rowOf('BigQuery API')).getByText('Enabled')).toBeVisible();
+    expect(
+      within(rowOf('Compute Engine API')).getByText('Disabled'),
+    ).toBeVisible();
+    expect(within(rowOf('Dataflow API')).getByText('Disabled')).toBeVisible();
+    expect(
+      within(rowOf('Cloud Resource Manager')).getByText('Enabled'),
+    ).toBeVisible();
+    expect(
+      within(rowOf('legacy.example.com')).getByText('Enabled'),
+    ).toBeVisible();
+  });
+
+  it('shows a forbidden API that is enabled as enabled, with its critical drift, never "Locked off"', () => {
+    renderBoard({
+      rows: rows({
+        enabled: [
+          'dataflow.googleapis.com',
+          'cloudresourcemanager.googleapis.com',
+        ],
+      }),
+    });
+    const row = within(rowOf('Dataflow API'));
+    expect(row.getByText('Enabled')).toBeVisible();
+    expect(
+      row.getByText('Drift (critical): forbidden API enabled'),
+    ).toBeVisible();
+    expect(row.queryByText('Locked off')).not.toBeInTheDocument();
+  });
+
+  it('shows a locked API that is disabled as disabled, with its drift, never "Locked on"', () => {
+    renderBoard({ rows: rows({ enabled: ['bigquery.googleapis.com'] }) });
+    const row = within(rowOf('Cloud Resource Manager'));
+    expect(row.getByText('Disabled')).toBeVisible();
+    expect(
+      row.getByText('Drift (warning): baseline API disabled'),
+    ).toBeVisible();
+    expect(row.queryByText('Locked on')).not.toBeInTheDocument();
+    expect(row.getByText(/ask the platform team/)).toBeVisible();
+  });
+
   it('flags an enabled API absent from the catalog as UNCATALOGED / DRIFT', () => {
     renderBoard();
     expect(

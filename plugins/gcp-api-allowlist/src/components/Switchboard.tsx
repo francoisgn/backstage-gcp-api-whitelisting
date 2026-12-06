@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
-import type {
+import {
   ApiActionReason,
+  ApiState,
   BatchWarning,
+  DRIFT_SEVERITY,
+  DriftKind,
   MergedApiRow,
 } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
 import {
@@ -31,6 +34,27 @@ const REASON_TEXT: Record<ApiActionReason, string> = {
     'The catalog gives this API a tier this version does not know: no change is offered.',
 };
 
+/** The live state of a row, as text (spec §4.2: live view of enabled vs. cataloged APIs). */
+const STATE_TEXT: Record<ApiState, string> = {
+  ENABLED: 'Enabled',
+  DISABLED: 'Disabled',
+  PENDING_ENABLE: 'Enabling (request open)',
+  PENDING_DISABLE: 'Disabling (request open)',
+};
+
+/** The drift finding of a row (spec §4.3), as text. */
+const DRIFT_TEXT: Record<DriftKind, string> = {
+  FORBIDDEN_ENABLED: 'forbidden API enabled',
+  UNAPPROVED_RESTRICTED: 'restricted API enabled without an approved exception',
+  LOCKED_DISABLED: 'baseline API disabled',
+  UNCATALOGED_ENABLED: 'enabled API not in the catalog',
+};
+
+/** `Drift (critical): forbidden API enabled`. */
+export function driftText(kind: DriftKind): string {
+  return `Drift (${DRIFT_SEVERITY[kind]}): ${DRIFT_TEXT[kind]}`;
+}
+
 /** One line per warning of the batch engine, as the row and the review dialog show it. */
 export function warningText(warning: BatchWarning): string {
   switch (warning.code) {
@@ -57,20 +81,24 @@ function Control(props: {
 }) {
   const { row } = props;
   const why = row.reason ? REASON_TEXT[row.reason] : undefined;
+  // The control states the rule only when the live state follows it; drift is said as it is (state and drift
+  // columns), never hidden behind the rule.
   if (row.tier === 'forbidden') {
-    return <span title={REASON_TEXT.forbidden}>Locked off</span>;
+    return isEnabled(row) ? (
+      <span>No change here: ask the platform team.</span>
+    ) : (
+      <span title={REASON_TEXT.forbidden}>Locked off</span>
+    );
   }
   if (row.tier === 'locked') {
-    return (
-      <span
-        title={
-          row.hint === 'locked-disabled'
-            ? `${REASON_TEXT.locked} It is disabled on this project: ask the platform team.`
-            : REASON_TEXT.locked
-        }
-      >
-        Locked on
+    return row.state === 'DISABLED' ? (
+      <span>
+        {row.hint === 'locked-disabled'
+          ? 'Disabled on this project: ask the platform team.'
+          : 'No change here (platform baseline).'}
       </span>
+    ) : (
+      <span title={REASON_TEXT.locked}>Locked on</span>
     );
   }
   if (row.tier === 'uncataloged') {
@@ -176,7 +204,8 @@ function Select(props: {
 /**
  * The categorized switchboard (spec §4.2 item 2): a switch for `allowed`, "Request exception" for `restricted`,
  * locked off for `forbidden`, locked on for `locked`, `UNCATALOGED / DRIFT` for an enabled API absent from the
- * catalog. Staged toggles show in their new position; dependency and cost warnings show on the row.
+ * catalog. Every row says its live state and its drift finding as text, so a forbidden API that is enabled never
+ * reads as locked off. Staged toggles show in their new position; dependency and cost warnings show on the row.
  */
 export function Switchboard(props: {
   rows: MergedApiRow[];
@@ -302,6 +331,10 @@ export function Switchboard(props: {
                         <span>{row.tier}</span>
                       )}
                       {row.costImpact && <span> · cost {row.costImpact}</span>}
+                    </td>
+                    <td>
+                      <div>{STATE_TEXT[row.state]}</div>
+                      {row.drift && <div>{driftText(row.drift)}</div>}
                     </td>
                     <td>
                       <PendingChip row={row} />

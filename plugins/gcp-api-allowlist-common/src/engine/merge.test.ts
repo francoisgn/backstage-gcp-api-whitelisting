@@ -182,6 +182,43 @@ describe('mergeProjectApis', () => {
     expect(row(rows, 'locked.googleapis.com').hint).toBe('locked-disabled');
   });
 
+  it.each([
+    // environment of the project, hint expected
+    ['env-prod', 'locked-disabled'],
+    ['env-dev', undefined],
+    [undefined, undefined],
+  ])(
+    'derives the locked-disabled hint from the drift finding (locked API for env-prod only, project in %s)',
+    (environment, hint) => {
+      const rows = mergeProjectApis({
+        ...base,
+        catalog: testCatalog([
+          {
+            service: 'prodonly.googleapis.com',
+            tier: 'locked',
+            environments: ['env-prod'],
+          },
+        ]),
+        environment,
+        enabledServices: [],
+      });
+
+      const locked = row(rows, 'prodonly.googleapis.com');
+      expect(locked.hint).toBe(hint);
+      expect(locked.drift).toBe(hint ? 'LOCKED_DISABLED' : undefined);
+    },
+  );
+
+  it('gives no locked-disabled hint for an ignored service', () => {
+    const rows = mergeProjectApis({
+      ...base,
+      enabledServices: [],
+      ignoreServices: ['locked.googleapis.com'],
+    });
+
+    expect(row(rows, 'locked.googleapis.com').hint).toBeUndefined();
+  });
+
   it('shows every enabled API as uncataloged when there is no active catalog', () => {
     const rows = mergeProjectApis({
       ...base,

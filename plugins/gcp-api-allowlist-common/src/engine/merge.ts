@@ -68,6 +68,7 @@ export interface MergedApiRow {
   /** Set while an open request covers this API: the switchboard shows it instead of a control. */
   pendingStatus?: PendingStatus;
   exception?: { expiresAt?: string };
+  /** Set when the row has the `LOCKED_DISABLED` drift finding: a locked API disabled where it applies. */
   hint?: 'locked-disabled';
   description?: string;
   costImpact?: CostImpact;
@@ -187,7 +188,8 @@ export function mergeProjectApis(input: MergeProjectApisInput): MergedApiRow[] {
               : {},
           }
         : {}),
-      ...(entry.tier === 'locked' && !isEnabled
+      // From the drift finding, so that the hint follows its environment scope and the ignored services.
+      ...(drift.get(key) === 'LOCKED_DISABLED'
         ? { hint: 'locked-disabled' as const }
         : {}),
       ...(entry.description !== undefined
