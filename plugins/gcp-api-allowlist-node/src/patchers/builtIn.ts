@@ -1,7 +1,7 @@
 import { PatchError } from './errors';
 import { patchJsonList } from './jsonList';
 import { fillPathTemplate } from './paths';
-import { patchTfvarsList } from './tfvarsList';
+import { HCL_IDENTIFIER, patchTfvarsList } from './tfvarsList';
 import type { BuiltInPatcherOptions, GcpApiGitOpsPatcher } from './types';
 import { patchYamlList } from './yamlList';
 
@@ -38,6 +38,12 @@ export function createBuiltInPatcher(
     throw new PatchError(
       'unknown-patcher',
       `no built-in patcher ${String(id)}`,
+    );
+  }
+  if (id === 'tfvars-list' && !HCL_IDENTIFIER.test(options.variableName)) {
+    throw new PatchError(
+      'invalid-path',
+      'gitops.variableName must be an HCL identifier for tfvars-list',
     );
   }
   return {

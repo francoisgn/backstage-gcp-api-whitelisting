@@ -7,6 +7,32 @@ import { nextList } from './list';
 // line with a trailing comma; a comment on its own line above an item moves with the item, a comment after an item
 // on the same line stays on that line, comments before the closing bracket stay last. Comments of removed items go.
 // Supported HCL subset in the list: double-quoted strings and the three comment forms (`#`, `//`, `/* */`).
+// Heredocs (`<<EOT` / `<<-EOT` ... a line holding only `EOT`, optionally indented:
+// https://developer.hashicorp.com/terraform/language/expressions/strings#heredoc-strings) are read as one opaque token,
+// so that text inside one is never taken for the variable. An unterminated heredoc is refused.
+// A disable of a variable the file does not have is a no-op (nothing to remove).
+
+/** An HCL identifier (https://developer.hashicorp.com/terraform/language/syntax/configuration#identifiers), ASCII subset. */
+export const HCL_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+
+const HEREDOC_START = /<<-?([A-Za-z_][A-Za-z0-9_-]*)[ \t]*\r?\n/y;
+
+/** End offset of the heredoc whose opening `<<` is at `start`, or -1 when `<<` does not open one. */
+function heredocEnd(source: string, start: number): number {
+  HEREDOC_START.lastIndex = start;
+  const open = HEREDOC_START.exec(source);
+  if (!open) return -1;
+  const marker = open[1];
+  let lineFrom = HEREDOC_START.lastIndex;
+  while (lineFrom < source.length) {
+    let lineTo = source.indexOf('\n', lineFrom);
+    if (lineTo < 0) lineTo = source.length;
+    const line = source.slice(lineFrom, lineTo).replace(/\r$/, '');
+    if (line.trim() === marker) return lineFrom + line.length;
+    lineFrom = lineTo + 1;
+  }
+  throw new PatchError('parse-error', 'unterminated heredoc');
+}
 
 type TokenKind = 'string' | 'comment' | 'newline' | 'punct' | 'ident' | 'other';
 interface Token {
@@ -39,6 +65,13 @@ function tokenize(source: string): Token[] {
         throw new PatchError('parse-error', 'unterminated comment');
       i = close + 2;
       push('comment', start, i);
+    } else if (
+      c === '<' &&
+      source[i + 1] === '<' &&
+      heredocEnd(source, i) > 0
+    ) {
+      i = heredocEnd(source, i);
+      push('other', start, i);
     } else if (c === '"') {
       i++;
       while (i < source.length && source[i] !== '"') {
@@ -118,6 +151,7 @@ export function patchTfvarsList(
 
   if (open < 0) {
     const list = nextList([], apisToEnable, apisToDisable);
+    if (apisToEnable.length === 0) return source;
     const block = render(
       list.map(value => ({ value, before: [], inline: [] })),
       [],
