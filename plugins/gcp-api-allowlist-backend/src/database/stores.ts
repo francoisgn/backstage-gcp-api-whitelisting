@@ -1,0 +1,354 @@
+import {
+  ApiException,
+  API_TIERS,
+  ApiTier,
+  CatalogEntry,
+  CatalogIssue,
+  LoadedCatalog,
+} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+import type { Knex } from 'knex';
+
+/** Status of a change request (spec §6.1). */
+export type ChangeRequestStatus =
+  | 'PENDING_APPROVAL'
+  | 'MR_OPEN'
+  | 'APPLIED'
+  | 'REJECTED'
+  | 'FAILED';
+
+/** Requests still open: they block a new change on the same services. */
+export const OPEN_STATUSES: ChangeRequestStatus[] = [
+  'PENDING_APPROVAL',
+  'MR_OPEN',
+];
+
+export interface ChangeRequest {
+  id: string;
+  projectId: string;
+  environment?: string;
+  actorEmail: string;
+  kind: 'SELF_SERVICE' | 'EXCEPTION';
+  apisToEnable: string[];
+  apisToDisable: string[];
+  justification?: string;
+  status: ChangeRequestStatus;
+  approvedBy?: string;
+  decisionReason?: string;
+  branch?: string;
+  mrUrl?: string;
+  pipelineUrl?: string;
+  itsmTicketKey?: string;
+  itsmTicketUrl?: string;
+  shadow: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NewChangeRequest {
+  projectId: string;
+  environment?: string;
+  actorEmail: string;
+  kind: ChangeRequest['kind'];
+  apisToEnable: string[];
+  apisToDisable: string[];
+  justification?: string;
+  status: ChangeRequestStatus;
+  shadow?: boolean;
+  now: Date;
+}
+
+export type ChangeRequestUpdate = Partial<
+  Pick<
+    ChangeRequest,
+    | 'status'
+    | 'approvedBy'
+    | 'decisionReason'
+    | 'branch'
+    | 'mrUrl'
+    | 'pipelineUrl'
+    | 'itsmTicketKey'
+    | 'itsmTicketUrl'
+    | 'shadow'
+  >
+> & { now: Date };
+
+export interface CatalogAttempt {
+  at: Date;
+  commitSha?: string;
+  status: 'ok' | 'kept-last-known-good' | 'invalid' | 'source-error';
+  issues: CatalogIssue[];
+  warnings: CatalogIssue[];
+}
+
+const iso = (value: Date | string | null | undefined) =>
+  value === null || value === undefined
+    ? undefined
+    : new Date(value).toISOString();
+const opt = <T>(value: T | null | undefined) =>
+  value === null || value === undefined ? undefined : value;
+
+function toChangeRequest(row: any): ChangeRequest {
+  const request: ChangeRequest = {
+    id: String(row.id),
+    projectId: row.project_id,
+    actorEmail: row.actor_email,
+    kind: row.kind,
+    apisToEnable: JSON.parse(row.apis_enable_json),
+    apisToDisable: JSON.parse(row.apis_disable_json),
+    status: row.status,
+    shadow: Boolean(row.shadow),
+    createdAt: iso(row.created_at)!,
+    updatedAt: iso(row.updated_at)!,
+  };
+  const optional: Array<[keyof ChangeRequest, unknown]> = [
+    ['environment', row.environment],
+    ['justification', row.justification],
+    ['approvedBy', row.approved_by],
+    ['decisionReason', row.decision_reason],
+    ['branch', row.branch],
+    ['mrUrl', row.mr_url],
+    ['pipelineUrl', row.pipeline_url],
+    ['itsmTicketKey', row.itsm_ticket_key],
+    ['itsmTicketUrl', row.itsm_ticket_url],
+  ];
+  for (const [key, value] of optional) {
+    if (opt(value) !== undefined) (request as any)[key] = value;
+  }
+  return request;
+}
+
+export function createStores(knex: Knex) {
+  const catalog = {
+    /** Replaces the cached catalog in one transaction (the last known good survives a restart). */
+    async saveActive(
+      active: LoadedCatalog,
+      commitSha: string | undefined,
+      now: Date,
+    ) {
+      await knex.transaction(async trx => {
+        await trx('api_catalog_cache').delete();
+        if (active.entries.length > 0) {
+          await trx('api_catalog_cache').insert(
+            active.entries.map(e => ({
+              service: e.service,
+              display_name: e.displayName,
+              category: e.category,
+              tier: e.tier,
+              environments_json: e.environments
+                ? JSON.stringify(e.environments)
+                : null,
+              cost_impact: e.costImpact ?? null,
+              metadata_json: JSON.stringify(e),
+              commit_sha: commitSha ?? null,
+              synced_at: now,
+            })),
+          );
+        }
+        const header = {
+          name: active.name,
+          updated_at: active.updatedAt ?? null,
+          commit_sha: commitSha ?? null,
+          synced_at: now,
+        };
+        await trx('api_catalog_state')
+          .insert({ id: 1, ...header })
+          .onConflict('id')
+          .merge(header);
+      });
+    },
+
+    async loadActive(): Promise<
+      { catalog: LoadedCatalog; commitSha?: string; syncedAt: Date } | undefined
+    > {
+      const state = await knex('api_catalog_state').where({ id: 1 }).first();
+      if (!state?.synced_at) return undefined;
+      const rows = await knex('api_catalog_cache').orderBy('service');
+      const entries: CatalogEntry[] = rows.map(r =>
+        JSON.parse(r.metadata_json),
+      );
+      const countsByTier = Object.fromEntries(
+        API_TIERS.map(t => [t, 0]),
+      ) as Record<ApiTier, number>;
+      entries.forEach(e => (countsByTier[e.tier] += 1));
+      return {
+        catalog: {
+          name: state.name,
+          ...(state.updated_at ? { updatedAt: state.updated_at } : {}),
+          entries,
+          countsByTier,
+        },
+        ...(state.commit_sha ? { commitSha: state.commit_sha } : {}),
+        syncedAt: new Date(state.synced_at),
+      };
+    },
+
+    async recordAttempt(attempt: CatalogAttempt) {
+      const values = {
+        attempt_at: attempt.at,
+        attempt_commit_sha: attempt.commitSha ?? null,
+        attempt_status: attempt.status,
+        attempt_issues_json: JSON.stringify(attempt.issues),
+        attempt_warnings_json: JSON.stringify(attempt.warnings),
+      };
+      await knex('api_catalog_state')
+        .insert({ id: 1, ...values })
+        .onConflict('id')
+        .merge(values);
+    },
+
+    async lastAttempt(): Promise<CatalogAttempt | undefined> {
+      const state = await knex('api_catalog_state').where({ id: 1 }).first();
+      if (!state?.attempt_at) return undefined;
+      return {
+        at: new Date(state.attempt_at),
+        ...(state.attempt_commit_sha
+          ? { commitSha: state.attempt_commit_sha }
+          : {}),
+        status: state.attempt_status,
+        issues: JSON.parse(state.attempt_issues_json ?? '[]'),
+        warnings: JSON.parse(state.attempt_warnings_json ?? '[]'),
+      };
+    },
+  };
+
+  const changes = {
+    async create(input: NewChangeRequest): Promise<ChangeRequest> {
+      const [row] = await knex('api_change_requests')
+        .insert({
+          project_id: input.projectId,
+          environment: input.environment ?? null,
+          actor_email: input.actorEmail,
+          kind: input.kind,
+          apis_enable_json: JSON.stringify(input.apisToEnable),
+          apis_disable_json: JSON.stringify(input.apisToDisable),
+          justification: input.justification ?? null,
+          status: input.status,
+          shadow: input.shadow ?? false,
+          created_at: input.now,
+          updated_at: input.now,
+        })
+        .returning('*');
+      return toChangeRequest(row);
+    },
+
+    async update(id: string, update: ChangeRequestUpdate): Promise<void> {
+      const columns: Record<string, unknown> = { updated_at: update.now };
+      const map: Array<[keyof ChangeRequestUpdate, string]> = [
+        ['status', 'status'],
+        ['approvedBy', 'approved_by'],
+        ['decisionReason', 'decision_reason'],
+        ['branch', 'branch'],
+        ['mrUrl', 'mr_url'],
+        ['pipelineUrl', 'pipeline_url'],
+        ['itsmTicketKey', 'itsm_ticket_key'],
+        ['itsmTicketUrl', 'itsm_ticket_url'],
+        ['shadow', 'shadow'],
+      ];
+      for (const [key, column] of map) {
+        if (update[key] !== undefined) columns[column] = update[key];
+      }
+      await knex('api_change_requests').where({ id }).update(columns);
+    },
+
+    async listByProject(
+      projectId: string,
+      limit = 50,
+    ): Promise<ChangeRequest[]> {
+      const rows = await knex('api_change_requests')
+        .where({ project_id: projectId })
+        .orderBy([
+          { column: 'created_at', order: 'desc' },
+          { column: 'id', order: 'desc' },
+        ])
+        .limit(limit);
+      return rows.map(toChangeRequest);
+    },
+
+    async listOpen(projectId: string): Promise<ChangeRequest[]> {
+      const rows = await knex('api_change_requests')
+        .where({ project_id: projectId })
+        .whereIn('status', OPEN_STATUSES)
+        .orderBy('id');
+      return rows.map(toChangeRequest);
+    },
+  };
+
+  const exceptions = {
+    async create(input: {
+      projectId: string;
+      service: string;
+      approvedBy: string;
+      reason: string;
+      expiresAt?: Date;
+      changeRequestId?: string;
+      now: Date;
+    }) {
+      await knex('api_exceptions').insert({
+        project_id: input.projectId,
+        service: input.service,
+        approved_by: input.approvedBy,
+        reason: input.reason,
+        expires_at: input.expiresAt ?? null,
+        change_request_id: input.changeRequestId ?? null,
+        created_at: input.now,
+      });
+    },
+
+    /** Exceptions of the project not revoked and not expired at `now` (expiry exclusive). */
+    async listActive(projectId: string, now: Date): Promise<ApiException[]> {
+      const rows = await knex('api_exceptions')
+        .where({ project_id: projectId })
+        .whereNull('revoked_at')
+        .andWhere(q =>
+          q.whereNull('expires_at').orWhere('expires_at', '>', now),
+        )
+        .orderBy(['service', 'id']);
+      return rows.map(r => ({
+        service: r.service,
+        ...(r.expires_at ? { expiresAt: iso(r.expires_at) } : {}),
+      }));
+    },
+  };
+
+  const jobs = {
+    async start(job: string, now: Date): Promise<string> {
+      const [row] = await knex('api_job_runs')
+        .insert({ job, started_at: now })
+        .returning('id');
+      return String(typeof row === 'object' ? row.id : row);
+    },
+    async finish(
+      id: string,
+      outcome: string,
+      details: Record<string, unknown>,
+      now: Date,
+    ) {
+      await knex('api_job_runs')
+        .where({ id })
+        .update({
+          finished_at: now,
+          outcome,
+          details_json: JSON.stringify(details),
+        });
+    },
+    async last(job: string) {
+      const row = await knex('api_job_runs')
+        .where({ job })
+        .orderBy('id', 'desc')
+        .first();
+      return row
+        ? {
+            job: row.job,
+            startedAt: iso(row.started_at)!,
+            finishedAt: iso(row.finished_at),
+            outcome: opt<string>(row.outcome),
+            details: JSON.parse(row.details_json ?? '{}'),
+          }
+        : undefined;
+    },
+  };
+
+  return { catalog, changes, exceptions, jobs };
+}
+
+export type Stores = ReturnType<typeof createStores>;
