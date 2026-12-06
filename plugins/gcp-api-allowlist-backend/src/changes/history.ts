@@ -25,7 +25,8 @@ type LiveState =
     };
 
 /**
- * The change history and pipeline tracker (spec §4.2 item 4): the project's latest requests, each `MR_OPEN` one
+ * The change history and pipeline tracker (spec §4.2 item 4): the project's latest requests, then its open requests
+ * older than those (an open request blocks its APIs whatever its rank), each `MR_OPEN` one
  * refreshed from gcp-core's GitOps provider (merge request state, then pipeline status). A final state read from
  * the provider is stored, so that the request stops blocking its APIs; a provider failure shows `UNKNOWN` and
  * changes nothing. A `MERGED` request becomes `APPLIED` once the live state of the project shows its batch
@@ -33,7 +34,7 @@ type LiveState =
  * somebody reads the history.
  */
 export function createHistoryTracker(options: {
-  changes: Pick<Stores['changes'], 'listByProject'>;
+  changes: Pick<Stores['changes'], 'listByProject' | 'listOpen'>;
   /** Each stored status and its audit entry are written in one transaction. */
   ledger: ChangeLedger;
   gitops: Pick<
@@ -175,7 +176,12 @@ export function createHistoryTracker(options: {
     projectId: string,
     limit: number,
   ): Promise<HistoryItem[]> {
-    const requests = await options.changes.listByProject(projectId, limit);
+    const latest = await options.changes.listByProject(projectId, limit);
+    const shown = new Set(latest.map(r => r.id));
+    const older = (await options.changes.listOpen(projectId)).filter(
+      r => !shown.has(r.id),
+    );
+    const requests = [...latest, ...older];
     // Few open requests per project: refreshed one after the other to stay under the provider's rate limits.
     const items: HistoryItem[] = [];
     for (const request of requests) items.push(await track(request));

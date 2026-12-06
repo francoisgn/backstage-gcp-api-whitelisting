@@ -93,6 +93,42 @@ describe('createHistoryTracker', () => {
     expect(stored.pipelineUrl).toBe('https://git.example.com/pipelines/1');
   });
 
+  it('refreshes every open request, whatever its rank, and lists the older ones after the latest', async () => {
+    const changes = createMemoryChangeStore();
+    const old = await seed(changes, 'MR_OPEN', { mrId: '7' });
+    // Fifty later requests (failed attempts add one each) push the open one out of the latest fifty.
+    for (let i = 0; i < 50; i++) {
+      await changes.create({
+        projectId: PROJECT_A,
+        actorEmail: 'dev@example.com',
+        kind: 'SELF_SERVICE',
+        apisToEnable: ['allowed.googleapis.com'],
+        apisToDisable: [],
+        status: 'FAILED',
+        now: NOW,
+      });
+    }
+    const getChangeRequestState = jest.fn(async () => 'merged' as const);
+    const tracker = createHistoryTracker({
+      changes,
+      ledger: ledgerOf(changes),
+      gitops: provider({
+        getChangeRequestState,
+        getPipelineStatus: async () => ({ state: 'success' }),
+      }),
+      repository: REPO,
+      logger: mockServices.logger.mock(),
+      now: () => NOW,
+    });
+
+    const items = await tracker.list(PROJECT_A, 50);
+
+    expect(getChangeRequestState).toHaveBeenCalledTimes(1);
+    expect(changes.rows.find(r => r.id === old)!.status).toBe('MERGED');
+    expect(items).toHaveLength(51);
+    expect(items[50]).toMatchObject({ id: old, status: 'MERGED' });
+  });
+
   it('shows PIPELINE_RUNNING without storing it', async () => {
     const changes = createMemoryChangeStore();
     await seed(changes, 'MR_OPEN', { mrId: '7' });
