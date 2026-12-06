@@ -22,6 +22,7 @@ import {
   createSimulatedItsmHook,
   createUserIdentityResolver,
   gcpCoreServiceRef,
+  withAdvisoryLock,
 } from '@belayline/backstage-plugin-gcp-core-node';
 import { Router } from 'express';
 import { createCatalogSync } from './catalog/catalogSync';
@@ -33,7 +34,7 @@ import {
 } from './catalog/sources';
 import { createHistoryTracker } from './changes/history';
 import { createExceptionRequester } from './changes/requestException';
-import { createChangeSubmitter } from './changes/submitChanges';
+import { ChangeLock, createChangeSubmitter } from './changes/submitChanges';
 import { readAllowlistConfig } from './config';
 import { runLockedJob } from './database/jobs';
 import { AUDIT_LOG_TABLE, migrateDatabase } from './database/migrations';
@@ -167,6 +168,13 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             `Invalid configuration: ${GCP_API_ALLOWLIST_CONFIG_ROOT}.gitops.patcher names no registered patcher`,
           );
         }
+        // One submission at a time per project, across replicas (duplicate check and write are atomic).
+        const lock: ChangeLock = (projectId, fn) =>
+          withAdvisoryLock(
+            knex,
+            `${GCP_API_ALLOWLIST_PLUGIN_ID}:changes:${projectId}`,
+            fn,
+          );
         const targetRepoUrl = settings.gitops.targetRepoUrl;
         if (settings.gitops.autoMergeAllowedTier) {
           // gcp-core's GitOpsChangeRequestInput has no auto-merge option at the pinned commit (docs/DECISIONS.md, the
@@ -184,6 +192,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               audit,
               logger,
               patcher,
+              lock,
               settings: {
                 repository: repositoryFromUrl(targetRepoUrl),
                 targetBranch: settings.gitops.targetBranch,
@@ -216,6 +225,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               reader,
               changes: stores.changes,
               audit,
+              lock,
             }),
             history: createHistoryTracker({
               changes: stores.changes,

@@ -27,6 +27,7 @@ import { z } from 'zod';
 import type { CatalogSnapshot } from '../catalog/catalogSync';
 import type { ChangeSubmitter } from '../changes/submitChanges';
 import type { JobResult } from '../database/jobs';
+import { UnprocessableError } from '../changes/errors';
 import type { ExceptionRequester } from '../changes/requestException';
 import {
   ProjectApiReader,
@@ -211,6 +212,16 @@ export function createApiRouter(options: {
     (error: unknown, _req: Request, res: Response, next: NextFunction) => {
       if (res.headersSent) {
         next(error);
+        return;
+      }
+      if (error instanceof UnprocessableError) {
+        res.status(422).json({
+          error: {
+            code: error.code,
+            message: error.message,
+            details: error.details,
+          },
+        });
         return;
       }
       if (!(error instanceof GcpCoreError)) {

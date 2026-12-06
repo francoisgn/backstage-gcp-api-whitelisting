@@ -13,7 +13,12 @@ import { createBuiltInPatcher } from '@belayline/backstage-plugin-gcp-api-allowl
 import { testCatalog } from '../database/testFixtures';
 import { createProjectApiReader } from '../projects/projectApis';
 import { createMemoryChangeStore } from './memoryChanges';
-import { changeBranchName, createChangeSubmitter } from './submitChanges';
+import { UnprocessableError } from './errors';
+import {
+  ChangeLock,
+  changeBranchName,
+  createChangeSubmitter,
+} from './submitChanges';
 
 const PROJECT_A = 'proj-a';
 
@@ -28,6 +33,8 @@ function setup(
     shadowMode?: boolean;
     gitops?: GcpGitOpsProvider;
     itsm?: GcpItsmHook;
+    environment?: string | null;
+    lock?: ChangeLock;
   } = {},
 ) {
   const changes = createMemoryChangeStore();
@@ -43,7 +50,9 @@ function setup(
         {
           projectId: PROJECT_A,
           displayName: 'A',
-          environment: 'dev',
+          ...(options.environment === null
+            ? {}
+            : { environment: options.environment ?? 'dev' }),
           labels: {},
           grants: [{ principal: 'team-a@example.com', level: 'configure' }],
         },
@@ -77,6 +86,7 @@ function setup(
       recordInItsm: true,
     },
     now: () => NOW,
+    ...(options.lock ? { lock: options.lock } : {}),
   });
   return { submitter, changes, audit, gitops, itsm };
 }
@@ -238,5 +248,116 @@ describe('createChangeSubmitter', () => {
       changeBranchName('p', PROJECT_A, ['a.googleapis.com'], [], base);
     expect(name(TFVARS)).toBe(name(TFVARS));
     expect(name(TFVARS)).not.toBe(name(`${TFVARS}# edited\n`));
+  });
+
+  it('records a FAILED row and an audit entry when the IaC file cannot be read, without the provider text', async () => {
+    const failing: GcpGitOpsProvider = {
+      ...createSimulatedGitOpsProvider(),
+      readFile: async () => {
+        throw new Error('GET https://user:SECRET-TOKEN@git.example.com failed');
+      },
+    };
+    const { submitter, changes, audit } = setup({ gitops: failing });
+    await expect(
+      submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
+    ).rejects.toMatchObject({
+      code: 'UPSTREAM_ERROR',
+      details: { reason: 'read-failed' },
+    });
+    expect(changes.rows.map(r => r.status)).toEqual(['FAILED']);
+    expect(audit.entries).toEqual([
+      expect.objectContaining({
+        action: 'gcp-api-allowlist.change.failed',
+        details: expect.objectContaining({ reason: 'read-failed' }),
+      }),
+    ]);
+    expect(JSON.stringify(audit.entries)).not.toContain('SECRET-TOKEN');
+  });
+
+  it('records a FAILED row and answers 409 with the reason when the file cannot be patched', async () => {
+    const gitops = createSimulatedGitOpsProvider({
+      files: { [REPO]: { [FILE]: 'activate_apis = "not a list"\n' } },
+    });
+    const { submitter, changes, audit } = setup({ gitops });
+    await expect(
+      submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      details: { reason: 'not-a-list' },
+    });
+    expect(changes.rows.map(r => r.status)).toEqual(['FAILED']);
+    expect(audit.entries.map(e => e.action)).toEqual([
+      'gcp-api-allowlist.change.failed',
+    ]);
+  });
+
+  it('answers 422 environment-missing for a project without environment when the path needs one', async () => {
+    const { submitter, changes } = setup({ environment: null });
+    const error = await submitter
+      .submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true })
+      .catch(e => e);
+    expect(error).toBeInstanceOf(UnprocessableError);
+    expect(error).toMatchObject({
+      status: 422,
+      details: { reason: 'environment-missing' },
+    });
+    expect(changes.rows.map(r => r.status)).toEqual(['FAILED']);
+  });
+
+  it('never copies the provider error text into the audit when the merge request fails', async () => {
+    const failing: GcpGitOpsProvider = {
+      ...createSimulatedGitOpsProvider({
+        files: { [REPO]: { [FILE]: TFVARS } },
+      }),
+      openChangeRequest: async () => {
+        throw new Error('POST https://user:SECRET-TOKEN@git.example.com: 500');
+      },
+    };
+    const { submitter, audit } = setup({ gitops: failing });
+    await expect(
+      submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
+    ).rejects.toMatchObject({ code: 'UPSTREAM_ERROR' });
+    expect(JSON.stringify(audit.entries)).not.toContain('SECRET-TOKEN');
+    expect(audit.entries.length).toBeGreaterThan(0);
+  });
+
+  it('answers 409 busy, and writes nothing, when another submission holds the project lock', async () => {
+    const { submitter, changes, gitops } = setup({
+      lock: async () => ({ acquired: false }),
+    });
+    await expect(
+      submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
+    ).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'busy' } });
+    expect(changes.rows).toHaveLength(0);
+    expect(
+      (gitops as ReturnType<typeof createSimulatedGitOpsProvider>).requests,
+    ).toHaveLength(0);
+  });
+
+  it('serialises two identical concurrent submissions: one MR_OPEN, the other 409', async () => {
+    const held = new Set<string>();
+    const lock: ChangeLock = async (projectId, fn) => {
+      if (held.has(projectId)) return { acquired: false };
+      held.add(projectId);
+      try {
+        return { acquired: true, result: await fn() };
+      } finally {
+        held.delete(projectId);
+      }
+    };
+    const { submitter, changes } = setup({ lock });
+    const results = await Promise.allSettled([
+      submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
+      submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
+    ]);
+    expect(results.map(r => r.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    const rejected = results.find(
+      r => r.status === 'rejected',
+    ) as PromiseRejectedResult;
+    expect(rejected.reason).toMatchObject({ code: 'CONFLICT' });
+    expect(changes.rows.map(r => r.status)).toEqual(['MR_OPEN']);
   });
 });

@@ -19,6 +19,7 @@ import {
 } from '@belayline/backstage-plugin-gcp-core-node';
 import { createHash } from 'node:crypto';
 import type { ChangeRequest, Stores } from '../database/stores';
+import { UnprocessableError } from './errors';
 import type { ProjectApiReader, UserScope } from '../projects/projectApis';
 
 export type ChangeStore = Pick<
@@ -29,6 +30,33 @@ export type ChangeStore = Pick<
 export interface ChangeBatch {
   toggles: StagedToggle[];
   reason?: string;
+}
+
+/**
+ * Runs `fn` while holding a per-project lock, or answers `{ acquired: false }` at once when another submission holds
+ * it (a PostgreSQL advisory lock in the plugin, `withAdvisoryLock` of gcp-core).
+ */
+export type ChangeLock = <T>(
+  projectId: string,
+  fn: () => Promise<T>,
+) => Promise<{ acquired: true; result: T } | { acquired: false }>;
+
+/** Without a lock (tests, single process): runs `fn` directly. */
+const noLock: ChangeLock = async (_projectId, fn) => ({
+  acquired: true,
+  result: await fn(),
+});
+
+/** A provider error as a suite error without its text, which may quote a credentialed URL or a token. */
+export function sanitizeProviderError(
+  error: unknown,
+  reason: string,
+): GcpCoreError {
+  const code =
+    error instanceof GcpCoreError && error.code === 'UPSTREAM_UNAVAILABLE'
+      ? 'UPSTREAM_UNAVAILABLE'
+      : 'UPSTREAM_ERROR';
+  return new GcpCoreError(code, 'the GitOps provider failed', { reason });
 }
 
 export interface ChangeSubmitterSettings {
@@ -86,11 +114,42 @@ export function createChangeSubmitter(options: {
   patcher: GcpApiGitOpsPatcher;
   settings: ChangeSubmitterSettings;
   now?: () => Date;
+  lock?: ChangeLock;
 }) {
   const now = options.now ?? (() => new Date());
+  const lock = options.lock ?? noLock;
   const { settings } = options;
+  const openChangeRequest = async (
+    input: Parameters<GcpGitOpsProvider['openChangeRequest']>[0],
+  ) => {
+    try {
+      return await options.gitops.openChangeRequest(input);
+    } catch (error) {
+      throw sanitizeProviderError(error, 'open-failed');
+    }
+  };
 
+  /** The duplicate check and the write run under the project lock: two identical posts give one MR and one 409. */
   async function submit(
+    user: UserScope,
+    projectId: string,
+    batch: ChangeBatch,
+    permissions: { mayToggle: boolean },
+  ): Promise<{ request: ChangeRequest; diff: ToggleBatchDiff }> {
+    const locked = await lock(projectId, () =>
+      submitLocked(user, projectId, batch, permissions),
+    );
+    if (!locked.acquired) {
+      throw new GcpCoreError(
+        'CONFLICT',
+        'another change is being submitted on this project',
+        { reason: 'busy' },
+      );
+    }
+    return locked.result;
+  }
+
+  async function submitLocked(
     user: UserScope,
     projectId: string,
     batch: ChangeBatch,
@@ -136,16 +195,74 @@ export function createChangeSubmitter(options: {
     }
 
     const { project } = live;
-    const path = options.patcher.resolveTargetFilePath(
+    const base = {
       projectId,
-      project.environment,
-    );
-    const before =
-      (await options.gitops.readFile(
-        settings.repository,
-        path,
-        settings.targetBranch,
-      )) ?? '';
+      environment: project.environment,
+      actorEmail: user.email,
+      kind: 'SELF_SERVICE' as const,
+      apisToEnable: diff.apisToEnable,
+      apisToDisable: diff.apisToDisable,
+      justification: batch.reason,
+    };
+    /** Before the merge request: a FAILED row and an audit entry with a reason code, then the error. */
+    const fail = async (
+      error: Error,
+      reason: string,
+      details: Record<string, unknown> = {},
+    ): Promise<never> => {
+      await options.changes.create({ ...base, status: 'FAILED', now: now() });
+      await options.audit.append({
+        actor: user.email,
+        action: `${ACTION}.failed`,
+        target: projectId,
+        reason: batch.reason,
+        dryRun: settings.shadowMode,
+        details: { reason, ...details },
+      });
+      throw error;
+    };
+
+    let path: string;
+    try {
+      path = options.patcher.resolveTargetFilePath(
+        projectId,
+        project.environment,
+      );
+    } catch (error) {
+      if (error instanceof PatchError && project.environment === undefined) {
+        return fail(
+          new UnprocessableError(
+            'the project has no environment and the IaC file path needs one',
+            { reason: 'environment-missing' },
+          ),
+          'environment-missing',
+        );
+      }
+      if (error instanceof PatchError) {
+        return fail(
+          new UnprocessableError('the IaC file path cannot be built', {
+            reason: error.code,
+          }),
+          error.code,
+        );
+      }
+      throw error;
+    }
+
+    let before: string;
+    try {
+      before =
+        (await options.gitops.readFile(
+          settings.repository,
+          path,
+          settings.targetBranch,
+        )) ?? '';
+    } catch (error) {
+      return fail(sanitizeProviderError(error, 'read-failed'), 'read-failed', {
+        file: path,
+      });
+    }
+
     let after: string;
     try {
       after = options.patcher.applyPatch({
@@ -158,12 +275,22 @@ export function createChangeSubmitter(options: {
       });
     } catch (error) {
       if (error instanceof PatchError) {
-        throw new GcpCoreError('CONFLICT', 'the IaC file cannot be patched', {
-          reason: error.code,
-          file: path,
-        });
+        return fail(
+          new GcpCoreError('CONFLICT', 'the IaC file cannot be patched', {
+            reason: error.code,
+            file: path,
+          }),
+          error.code,
+          { file: path },
+        );
       }
-      throw error;
+      return fail(
+        new GcpCoreError('INTERNAL', 'patch failed'),
+        'patch-failed',
+        {
+          file: path,
+        },
+      );
     }
 
     const branch = changeBranchName(
@@ -177,16 +304,6 @@ export function createChangeSubmitter(options: {
       ...diff.apisToEnable.map(s => `+${s}`),
       ...diff.apisToDisable.map(s => `-${s}`),
     ].join(', ')})`;
-    const base = {
-      projectId,
-      environment: project.environment,
-      actorEmail: user.email,
-      kind: 'SELF_SERVICE' as const,
-      apisToEnable: diff.apisToEnable,
-      apisToDisable: diff.apisToDisable,
-      justification: batch.reason,
-    };
-
     let written;
     try {
       written = await shadowWrite({
@@ -204,8 +321,9 @@ export function createChangeSubmitter(options: {
           apisToDisable: diff.apisToDisable,
           ...(settings.shadowMode ? { before, after } : {}),
         },
+        // The provider's error text never reaches shadowWrite's audit entry or the client.
         write: () =>
-          options.gitops.openChangeRequest({
+          openChangeRequest({
             repository: settings.repository,
             baseBranch: settings.targetBranch,
             branch,

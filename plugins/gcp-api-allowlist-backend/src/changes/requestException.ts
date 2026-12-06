@@ -6,7 +6,7 @@ import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
 import type { AuditLog } from '@belayline/backstage-plugin-gcp-core-node';
 import type { ChangeRequest } from '../database/stores';
 import type { ProjectApiReader, UserScope } from '../projects/projectApis';
-import type { ChangeStore } from './submitChanges';
+import type { ChangeLock, ChangeStore } from './submitChanges';
 
 /**
  * "Request exception" for a `restricted` API (spec §4.2 item 2, §6.2 `POST /projects/:projectId/exceptions`): records
@@ -19,10 +19,32 @@ export function createExceptionRequester(options: {
   changes: ChangeStore;
   audit: AuditLog;
   now?: () => Date;
+  /** The per-project lock of the change submitter: the duplicate check and the insert are atomic. */
+  lock?: ChangeLock;
 }) {
   const now = options.now ?? (() => new Date());
 
   async function request(
+    user: UserScope,
+    projectId: string,
+    body: ExceptionRequest,
+    permissions: { mayToggle: boolean },
+  ): Promise<{ request: ChangeRequest }> {
+    if (!options.lock) return requestLocked(user, projectId, body, permissions);
+    const locked = await options.lock(projectId, () =>
+      requestLocked(user, projectId, body, permissions),
+    );
+    if (!locked.acquired) {
+      throw new GcpCoreError(
+        'CONFLICT',
+        'another change is being submitted on this project',
+        { reason: 'busy' },
+      );
+    }
+    return locked.result;
+  }
+
+  async function requestLocked(
     user: UserScope,
     projectId: string,
     body: ExceptionRequest,

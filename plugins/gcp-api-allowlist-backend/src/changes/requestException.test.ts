@@ -43,7 +43,7 @@ function setup(level: 'configure' | 'read' = 'configure') {
     audit,
     now: () => NOW,
   });
-  return { changes, audit, requester };
+  return { changes, audit, requester, reader };
 }
 
 describe('createExceptionRequester', () => {
@@ -130,5 +130,24 @@ describe('createExceptionRequester', () => {
         { mayToggle: false },
       ),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('answers 409 busy when another submission holds the project lock', async () => {
+    const { changes, audit } = setup();
+    const busy = createExceptionRequester({
+      reader: setup().reader,
+      changes,
+      audit,
+      lock: async () => ({ acquired: false }),
+    });
+    await expect(
+      busy.request(
+        USER,
+        PROJECT_A,
+        { service: 'restricted.googleapis.com', justification: 'why' },
+        { mayToggle: true },
+      ),
+    ).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'busy' } });
+    expect(changes.rows).toHaveLength(0);
   });
 });

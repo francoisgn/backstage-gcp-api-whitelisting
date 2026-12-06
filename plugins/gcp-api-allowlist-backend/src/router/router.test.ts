@@ -16,7 +16,11 @@ import {
 import { createBuiltInPatcher } from '@belayline/backstage-plugin-gcp-api-allowlist-node';
 import express from 'express';
 import request from 'supertest';
-import { createChangeSubmitter } from '../changes/submitChanges';
+import {
+  ChangeSubmitter,
+  createChangeSubmitter,
+} from '../changes/submitChanges';
+import { UnprocessableError } from '../changes/errors';
 import { createExceptionRequester } from '../changes/requestException';
 import { createHistoryTracker } from '../changes/history';
 import { createMemoryChangeStore } from '../changes/memoryChanges';
@@ -33,6 +37,7 @@ const FILE = `projects/dev/${PROJECT_A}/apis.auto.tfvars`;
 function app(options: {
   allow: string[];
   syncResult?: 'ran' | 'already-running';
+  submitter?: ChangeSubmitter;
 }) {
   const permissions = mockServices.permissions.mock({
     authorize: async requests =>
@@ -117,7 +122,7 @@ function app(options: {
     permissions,
     identity,
     reader,
-    submitter,
+    submitter: options.submitter ?? submitter,
     exceptions: createExceptionRequester({
       reader,
       changes,
@@ -314,5 +319,29 @@ describe('createApiRouter', () => {
       (await request(denied.server).post('/v1/super/catalog/sync')).status,
     ).toBe(403);
     expect(denied.syncCatalog).not.toHaveBeenCalled();
+  });
+
+  it('answers 422 with the reason when the project cannot be changed as configured', async () => {
+    const { server } = app({
+      allow: ALL,
+      submitter: {
+        submit: async () => {
+          throw new UnprocessableError('no environment', {
+            reason: 'environment-missing',
+          });
+        },
+      },
+    });
+    const res = await request(server)
+      .post(`/v1/projects/${PROJECT_A}/changes`)
+      .send({ toggles: [{ service: 'allowed.googleapis.com', enable: true }] });
+    expect(res.status).toBe(422);
+    expect(res.body).toEqual({
+      error: {
+        code: 'UNPROCESSABLE',
+        message: 'no environment',
+        details: { reason: 'environment-missing' },
+      },
+    });
   });
 });
