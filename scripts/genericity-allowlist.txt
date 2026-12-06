@@ -26,3 +26,5 @@ url-host  schemas/*.schema.json  json-schema.org  # `$schema` of the published s
 url-host  plugins/gcp-api-allowlist-common/src/contracts/jsonSchema.test.ts  json-schema.org  # the test pins the `$schema` draft 2020-12 identifier
 url-host  docs/adr/0004-*  json-schema.org  # JSON Schema specification, cited
 url-host  *  zod.dev  # Zod official documentation (contracts library)
+url-host  plugins/gcp-api-allowlist-node/src/patchers/tfvarsList.ts  developer.hashicorp.com  # Terraform official documentation (tfvars files), cited by the tfvars-list patcher
+url-host  plugins/gcp-api-allowlist-node/src/patchers/yamlList.ts  eemeli.org  # official documentation of the `yaml` library (document API), cited by the yaml-list patcher

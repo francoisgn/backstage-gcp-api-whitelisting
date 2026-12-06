@@ -1,0 +1,9 @@
+# Project settings, managed through the GCP API allowlist plugin.
+gcp:
+  project: <gcp-project-id>
+  enabled_apis:
+    # core
+    - bigquery.googleapis.com
+    - storage.googleapis.com # bucket access
+  labels:
+    team: example # owner

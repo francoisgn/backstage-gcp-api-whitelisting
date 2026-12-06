@@ -46,6 +46,16 @@ export type CostImpact = (typeof COST_IMPACTS)[number];
 const SERVICE_NAME =
   /^(?=.{3,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 
+/**
+ * Whether a text is a valid service name (a lower-case DNS name such as `bigquery.googleapis.com`), the only form
+ * the plugin ever writes into an IaC file.
+ *
+ * @public
+ */
+export function isServiceName(value: string): boolean {
+  return SERVICE_NAME.test(value);
+}
+
 const serviceName = z
   .string()
   .regex(SERVICE_NAME)

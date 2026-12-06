@@ -83,7 +83,7 @@ Every such value is configuration, and examples use placeholders:
 - in workflows, inputs and variables: `${{ inputs.project_id }}`, `${{ vars.GCP_PROJECT_ID }}`;
 - reserved domains and addresses: `example.com`, `example.org`, `example.net`, `*.example`, `*.test`, `*.invalid`,
   `localhost` (RFC 2606, RFC 6761), `192.0.2.0/24` (RFC 5737);
-- synthetic fixture names: `my-org`, `demo-org`, `env-a`, `proj-alpha-dev`, `example.googleapis.com`.
+- synthetic fixture names: `my-org`, `demo-org`, `env-a`, `PROJECT_A`, `example.googleapis.com`.
 
 `scripts/genericity-check.py` enforces it in CI and in `scripts/local-check.sh` (its own tests:
 `python3 -m unittest discover -s scripts/tests`). Each finding prints `file:line`, the rule, the matched text and the

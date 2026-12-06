@@ -1,0 +1,2 @@
+gcp:
+  enabled_apis: compute.googleapis.com

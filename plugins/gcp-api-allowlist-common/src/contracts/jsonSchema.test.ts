@@ -1,3 +1,4 @@
+import { isServiceName } from './catalog';
 import { CONTRACT_SCHEMA_FILES, generateContractSchemas } from './jsonSchema';
 
 describe('generateContractSchemas', () => {
@@ -18,5 +19,18 @@ describe('generateContractSchemas', () => {
       'locked',
     ]);
     expect(generateContractSchemas()).toEqual(first);
+  });
+});
+
+describe('isServiceName', () => {
+  it.each([
+    ['bigquery.googleapis.com', true],
+    ['a.b', true],
+    ['Bigquery.googleapis.com', false],
+    ['bigquery', false],
+    ['a.googleapis.com"]\nevil = ["x', false],
+    ['-a.googleapis.com', false],
+  ])('%j → %s', (value, expected) => {
+    expect(isServiceName(value)).toBe(expected);
   });
 });
