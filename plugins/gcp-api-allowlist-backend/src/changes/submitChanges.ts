@@ -2,6 +2,7 @@ import type { LoggerService } from '@backstage/backend-plugin-api';
 import {
   diffToggleBatch,
   GCP_API_ALLOWLIST_PLUGIN_ID,
+  inertMarkdown,
   StagedToggle,
   ToggleBatchDiff,
 } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
@@ -102,6 +103,20 @@ export interface ChangeSubmitterSettings {
 }
 
 const ACTION = `${GCP_API_ALLOWLIST_PLUGIN_ID}.change`;
+
+/**
+ * The merge or pull request description. The reason is user text: it goes in as inert Markdown (no quick action,
+ * mention, issue reference or fence break reaches the forge), capped in length.
+ */
+export function changeDescription(actorEmail: string, reason?: string) {
+  const inert = reason ? inertMarkdown(reason) : '';
+  return [
+    `Requested by ${actorEmail} from Backstage (${GCP_API_ALLOWLIST_PLUGIN_ID}).`,
+    inert ? `Reason:\n\n${inert}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
 
 /**
  * `<branchPrefix>/<projectId>/<12 hex>`: the same batch on the same project and the same base file always gives the
@@ -392,12 +407,7 @@ export function createChangeSubmitter(options: {
             baseBranch: settings.targetBranch,
             branch,
             title: `API allowlist: ${summary}`,
-            description: [
-              `Requested by ${user.email} from Backstage (${GCP_API_ALLOWLIST_PLUGIN_ID}).`,
-              batch.reason ? `Reason: ${batch.reason}` : '',
-            ]
-              .filter(Boolean)
-              .join('\n\n'),
+            description: changeDescription(user.email, batch.reason),
             commitMessage: `API allowlist: ${summary}`,
             mutations: [replaceFileMutation(path, after)],
             actorEmail: user.email,

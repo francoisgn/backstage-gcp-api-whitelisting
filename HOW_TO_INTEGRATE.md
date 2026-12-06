@@ -43,7 +43,9 @@ service account, a permission, a repository or a ticket project. Never write a c
    module (`templates/backend-wiring.ts`), and the gap is reported upstream first (Phase 7).
 5. **Git and pipeline**: which branch receives requests, whether the pipeline applies on merge, whether auto-merge
    is allowed for the `allowed` tier. Stop and ask before enabling `autoMergeAllowedTier`; today it only logs a warning
-   and merge requests wait for review (ADR 0006, #34).
+   and merge requests wait for review (ADR 0006, #34). The identity gcp-core's GitOps provider uses opens branches
+   and requests only: it must not be allowed to merge into or approve on the target branch, so that every request
+   keeps its human review. The requester's reason reaches the description as quoted text, never as forge commands.
 6. **ITSM**: whether changes are recorded (Jira Data Center or Cloud, issues, webhook) and in which project.
 
 ## Phase 2. Write the catalog

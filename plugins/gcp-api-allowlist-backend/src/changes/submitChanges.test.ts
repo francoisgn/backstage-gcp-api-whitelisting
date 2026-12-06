@@ -152,6 +152,34 @@ describe('createChangeSubmitter', () => {
     });
   });
 
+  it.each([
+    ['a GitLab quick action', 'x\n/merge\n/approve'],
+    ['a mention and a closing keyword', 'cc @my-group\nFixes #12'],
+    ['a fence break', '```\n/merge'],
+  ])(
+    'sends the reason inert in the description: %s',
+    async (_name, reason) => {
+      const { submitter, gitops } = setup();
+      await submitter.submit(
+        USER,
+        PROJECT_A,
+        { ...ENABLE_ALLOWED, reason },
+        { mayToggle: true },
+      );
+
+      const description = (
+        gitops as ReturnType<typeof createSimulatedGitOpsProvider>
+      ).requests[0].description;
+      expect(description).toContain('Reason:');
+      expect(description.split('\n').some(l => l.startsWith('/'))).toBe(
+        false,
+      );
+      // A mention is an @ that no word character precedes (the requester's e-mail is not one).
+      expect(description).not.toMatch(/(^|[^\w.])@[A-Za-z0-9_-]/m);
+      expect(description).not.toMatch(/#\d/);
+    },
+  );
+
   it('gives the same branch for the same batch (deterministic)', async () => {
     const a = setup();
     const b = setup();
