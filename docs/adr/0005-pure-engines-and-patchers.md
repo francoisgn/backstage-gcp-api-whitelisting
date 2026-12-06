@@ -38,4 +38,5 @@ Patchers in `-node`, behind the `GcpApiGitOpsPatcher` contract of spec §5.1 and
 
 - The backend composes engines with gcp-core services; its own tests cover wiring, permissions and persistence.
 - The spec names the JSON patcher's path a "JSONPath"; only a dotted path of object keys is supported, which is
-  the subset the spec's examples need. A full JSONPath is an upstream request if an adopter needs it.
+  the subset the spec's examples need. A full JSONPath is an upstream request if an adopter needs it. Confirmed by
+  the operator on 2026-12-06 (#31, `docs/DECISIONS.md` row `patcher.json-path`).

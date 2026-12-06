@@ -17,6 +17,7 @@ bind this repository are recorded here.
 
 | Date | Scope key | Decision | Source | Status |
 |---|---|---|---|---|
+| 2026-12-06 | `patcher.json-path` | The `json-list` patcher takes a dotted path of object keys, not a full JSONPath (spec §2 names `json-path`, §5 `json-list`); ADR 0005, #31. | Operator, session of 2026-12-06 | in force |
 | 2026-12-06 | `catalog.api-version` | The catalog is `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1`, `kind: ApiAllowlistCatalog`; no alias, any other value fails validation with a message naming the expected one; ADR 0004, #30. | Operator, session of 2026-12-06 | in force |
 | 2026-12-06 | `naming.allowlist` | D6 as amended for #30: "allowlist" everywhere in code, UI and docs (plugin id `gcp-api-allowlist`, config root `gcpApiAllowlist`, permissions `gcp.apiallowlist.*`); "whitelist" stays only as a search keyword in the README and the repository topics, with no catalog alias. | Operator, session of 2026-12-06 | in force |
 | 2026-12-06 | `catalog.tiers` | The catalog has four tiers, `allowed`, `restricted`, `forbidden` and `locked` (enabled by the platform baseline, never toggled by self-service); a `locked` API that is not enabled where it applies raises the drift finding `LOCKED_DISABLED` (warning); ADR 0004, #29. | Operator, session of 2026-12-06 | in force |
@@ -34,5 +35,4 @@ Deviations from the spec that an agent proposes (each with its ADR and a `status
 bind until the operator accepts them; the accepted one moves to the table above as `in force`. Kept outside the
 table because `.harness/scripts/decisions-check.py` knows no `proposed` status.
 
-- 2026-12-06 · `patcher.json-path` · The `json-list` patcher takes a dotted path of object keys, not a full JSONPath (spec §2 names `json-path`, §5 `json-list`); ADR 0005. Source: Agent proposal, 2026-12-06. Status: proposed.
 - 2026-12-06 · `gitops.auto-merge` · `autoMergeAllowedTier: true` logs a warning and merge requests wait for review until gcp-core's GitOps provider can ask for auto-merge (spec §6.3); ADR 0006, #34. Source: Agent proposal, 2026-12-06. Status: proposed.
