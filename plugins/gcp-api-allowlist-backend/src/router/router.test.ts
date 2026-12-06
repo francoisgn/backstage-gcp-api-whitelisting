@@ -1,3 +1,4 @@
+import type { BackstageCredentials } from '@backstage/backend-plugin-api';
 import { mockCredentials, mockServices } from '@backstage/backend-test-utils';
 import { AuthorizeResult } from '@backstage/plugin-permission-common';
 import {
@@ -11,6 +12,7 @@ import {
   createSimulatedItsmHook,
   createSimulatedProjectAccessResolver,
   createSimulatedServiceUsageClient,
+  SimulatedProject,
   UserIdentityResolver,
 } from '@belayline/backstage-plugin-gcp-core-node';
 import { createBuiltInPatcher } from '@belayline/backstage-plugin-gcp-api-allowlist-node';
@@ -38,6 +40,9 @@ function app(options: {
   allow: string[];
   syncResult?: 'ran' | 'already-running';
   submitter?: ChangeSubmitter;
+  /** Extra projects of the simulated resolver. */
+  extraProjects?: SimulatedProject[];
+  credentials?: BackstageCredentials;
 }) {
   const permissions = mockServices.permissions.mock({
     authorize: async requests =>
@@ -74,6 +79,7 @@ function app(options: {
           labels: {},
           grants: [{ principal: 'x@example.com', level: 'admin' }],
         },
+        ...(options.extraProjects ?? []),
       ],
     }),
     serviceUsage: createSimulatedServiceUsageClient({
@@ -117,7 +123,8 @@ function app(options: {
   );
   const router = createApiRouter({
     httpAuth: mockServices.httpAuth({
-      defaultCredentials: mockCredentials.user('user:default/dev'),
+      defaultCredentials:
+        options.credentials ?? mockCredentials.user('user:default/dev'),
     }),
     permissions,
     identity,
@@ -194,6 +201,45 @@ describe('createApiRouter', () => {
       `/v1/projects/${PROJECT_HIDDEN}/history`,
     );
     expect(history.status).toBe(404);
+  });
+
+  it('answers 404 for a project id of an invalid shape, even one the resolver returns', async () => {
+    // Upper case is not a valid project id (creating-managing-projects); the resolver is not trusted to filter it.
+    const shouting = PROJECT_A.toUpperCase();
+    const { server } = app({
+      allow: ALL,
+      extraProjects: [
+        {
+          projectId: shouting,
+          displayName: 'S',
+          environment: 'dev',
+          labels: {},
+          grants: [{ principal: 'team-a@example.com', level: 'configure' }],
+        },
+      ],
+    });
+    for (const path of ['apis', 'history']) {
+      const res = await request(server).get(`/v1/projects/${shouting}/${path}`);
+      expect(res.status).toBe(404);
+      expect(res.body.error.code).toBe('NOT_FOUND');
+    }
+    const change = await request(server)
+      .post(`/v1/projects/${shouting}/changes`)
+      .send({ toggles: [{ service: 'allowed.googleapis.com', enable: true }] });
+    expect(change.status).toBe(404);
+  });
+
+  it('refuses service credentials: only a signed-in user may read or change a project', async () => {
+    const { server } = app({
+      allow: ALL,
+      credentials: mockCredentials.service('plugin:other'),
+    });
+    const projects = await request(server).get('/v1/projects');
+    expect(projects.status).toBe(403);
+    const change = await request(server)
+      .post(`/v1/projects/${PROJECT_A}/changes`)
+      .send({ toggles: [{ service: 'allowed.googleapis.com', enable: true }] });
+    expect(change.status).toBe(403);
   });
 
   it('returns the switchboard rows, without toggles when the toggle permission is denied', async () => {
