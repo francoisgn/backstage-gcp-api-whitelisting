@@ -1,0 +1,51 @@
+import type {
+  ChangeRequest,
+  ChangeRequestUpdate,
+  NewChangeRequest,
+} from '../database/stores';
+import { OPEN_STATUSES } from '../database/stores';
+import type { ChangeStore } from './submitChanges';
+
+/** In-memory twin of the change-request store, for tests and the local simulator. */
+export function createMemoryChangeStore(): ChangeStore & {
+  rows: ChangeRequest[];
+} {
+  const rows: ChangeRequest[] = [];
+  return {
+    rows,
+    async create(input: NewChangeRequest) {
+      const at = input.now.toISOString();
+      const row: ChangeRequest = {
+        id: String(rows.length + 1),
+        projectId: input.projectId,
+        environment: input.environment,
+        actorEmail: input.actorEmail,
+        kind: input.kind,
+        apisToEnable: [...input.apisToEnable],
+        apisToDisable: [...input.apisToDisable],
+        justification: input.justification,
+        status: input.status,
+        shadow: input.shadow ?? false,
+        createdAt: at,
+        updatedAt: at,
+      };
+      rows.push(row);
+      return { ...row };
+    },
+    async update(id: string, update: ChangeRequestUpdate) {
+      const row = rows.find(r => r.id === id);
+      if (!row) return;
+      const { now, ...rest } = update;
+      for (const [key, value] of Object.entries(rest)) {
+        if (value !== undefined) (row as any)[key] = value;
+      }
+      row.updatedAt = now.toISOString();
+    },
+    async listOpen(projectId: string) {
+      return rows
+        .filter(r => r.projectId === projectId)
+        .filter(r => OPEN_STATUSES.includes(r.status))
+        .map(r => ({ ...r }));
+    },
+  };
+}
