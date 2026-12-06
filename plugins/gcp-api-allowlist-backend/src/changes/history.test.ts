@@ -339,6 +339,7 @@ describe('createHistoryTracker', () => {
 
   it.each([
     'http://git.example.com/pipelines/1',
+    // eslint-disable-next-line no-script-url -- the refused input is the point of the test.
     'javascript:alert(1)',
     'https://git.example.com/pipelines/1 onclick=x',
   ])(
