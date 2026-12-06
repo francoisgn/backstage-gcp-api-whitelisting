@@ -2,7 +2,6 @@ import type { LoggerService } from '@backstage/backend-plugin-api';
 import {
   diffToggleBatch,
   GCP_API_ALLOWLIST_PLUGIN_ID,
-  inertMarkdown,
   StagedToggle,
   ToggleBatchDiff,
 } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
@@ -107,19 +106,54 @@ export interface ChangeSubmitterSettings {
   shadowMode: boolean;
   /** `itsm.recordSelfServiceChanges`. */
   recordInItsm: boolean;
+  /**
+   * URL of the plugin's page in Backstage (`app.baseUrl` and the page path), linked from the description so that a
+   * reviewer reads the reason there. Without it, the description names the request branch only.
+   */
+  requestPageUrl?: string;
 }
 
 const ACTION = `${GCP_API_ALLOWLIST_PLUGIN_ID}.change`;
 
 /**
- * The merge or pull request description. The reason is user text: it goes in as inert Markdown (no quick action,
- * mention, issue reference or fence break reaches the forge), capped in length.
+ * The merge or pull request description: who asked, the project, the APIs and the request branch, all from the
+ * request and the catalog, plus a link to the request in Backstage. The requester's reason never reaches the forge
+ * (description, title, commit or branch): it is user text, and a forge acts on text whatever its Markdown context
+ * (GitLab runs closing patterns on the raw description, and its administrator can widen them), so it stays in the
+ * request row and the audit log, behind Backstage's permissions.
  */
-export function changeDescription(actorEmail: string, reason?: string) {
-  const inert = reason ? inertMarkdown(reason) : '';
+export function changeDescription(input: {
+  actorEmail: string;
+  projectId: string;
+  environment?: string;
+  apisToEnable: readonly string[];
+  apisToDisable: readonly string[];
+  branch: string;
+  requestPageUrl?: string;
+}) {
+  const list = (services: readonly string[]) =>
+    services.map(s => `- \`${s}\``).join('\n');
+  const where = input.requestPageUrl
+    ? `${input.requestPageUrl}?project=${encodeURIComponent(input.projectId)}`
+    : undefined;
   return [
-    `Requested by ${actorEmail} from Backstage (${GCP_API_ALLOWLIST_PLUGIN_ID}).`,
-    inert ? `Reason:\n\n${inert}` : '',
+    `Requested by ${input.actorEmail} from Backstage (${GCP_API_ALLOWLIST_PLUGIN_ID}).`,
+    `Project: \`${input.projectId}\`${
+      // The environment comes from the project resolver (labels, configuration): shown only when it is a plain name.
+      input.environment && /^[\w.-]+$/.test(input.environment)
+        ? ` (environment \`${input.environment}\`)`
+        : ''
+    }`,
+    input.apisToEnable.length > 0
+      ? `APIs to enable:\n\n${list(input.apisToEnable)}`
+      : '',
+    input.apisToDisable.length > 0
+      ? `APIs to disable:\n\n${list(input.apisToDisable)}`
+      : '',
+    `Request branch: \`${input.branch}\``,
+    where
+      ? `The requester's reason is recorded with the request in Backstage: ${where}`
+      : "The requester's reason is recorded with the request in Backstage (history of the project).",
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -479,7 +513,17 @@ export function createChangeSubmitter(options: {
               baseBranch: settings.targetBranch,
               branch,
               title: `API allowlist: ${summary}`,
-              description: changeDescription(user.email, batch.reason),
+              description: changeDescription({
+                actorEmail: user.email,
+                projectId,
+                environment: project.environment,
+                apisToEnable: diff.apisToEnable,
+                apisToDisable: diff.apisToDisable,
+                branch,
+                ...(settings.requestPageUrl
+                  ? { requestPageUrl: settings.requestPageUrl }
+                  : {}),
+              }),
               commitMessage: `API allowlist: ${summary}`,
               mutations: [replaceFileMutation(path, after)],
               actorEmail: user.email,

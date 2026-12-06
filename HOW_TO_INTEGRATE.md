@@ -45,7 +45,12 @@ service account, a permission, a repository or a ticket project. Never write a c
    is allowed for the `allowed` tier. Stop and ask before enabling `autoMergeAllowedTier`; today it only logs a warning
    and merge requests wait for review (ADR 0006, #34). The identity gcp-core's GitOps provider uses opens branches
    and requests only: it must not be allowed to merge into or approve on the target branch, so that every request
-   keeps its human review. The requester's reason reaches the description as quoted text, never as forge commands.
+   keeps its human review. The requester's reason never reaches the Git provider: it stays in the request record and
+   the audit log, behind Backstage's permissions, because a provider acts on text whatever its Markdown context
+   (GitLab closes the issues a closing pattern names in a description, fenced or not). The merge or pull request
+   description carries the requester, the project, the APIs, the request branch and a link to the plugin's page under
+   `app.baseUrl` (`<app.baseUrl>/gcp-api-allowlist?project=<projectId>`; no link without an http(s) `app.baseUrl`).
+   Reviewers who must read the reason open that link.
 6. **ITSM**: whether changes are recorded (Jira Data Center or Cloud, issues, webhook) and in which project.
 
 ## Phase 2. Write the catalog

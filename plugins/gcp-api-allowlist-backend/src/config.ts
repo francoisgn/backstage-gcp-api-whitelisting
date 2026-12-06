@@ -1,5 +1,8 @@
 import type { Config } from '@backstage/config';
-import { GCP_API_ALLOWLIST_CONFIG_ROOT } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+import {
+  GCP_API_ALLOWLIST_CONFIG_ROOT,
+  GCP_API_ALLOWLIST_PAGE_PATH,
+} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
 import { configBoolean } from '@belayline/backstage-plugin-gcp-core-common';
 import { z } from 'zod';
 
@@ -73,4 +76,27 @@ export function readAllowlistConfig(root: Config): AllowlistSettings {
     throw new Error(`Invalid configuration: ${[...new Set(keys)].join(', ')}`);
   }
   return { configured: section !== undefined, ...parsed.data };
+}
+
+/**
+ * URL of the plugin's page under `app.baseUrl`, linked from merge request descriptions; undefined without an
+ * `app.baseUrl` that is a plain http(s) URL (no query, no fragment), so that a bad value gives no link rather than a
+ * wrong one.
+ */
+export function requestPageUrl(root: Config): string | undefined {
+  const base = root.getOptionalString('app.baseUrl');
+  if (!base) return undefined;
+  let url: URL;
+  try {
+    url = new URL(base);
+  } catch {
+    return undefined;
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || url.search || url.hash) {
+    return undefined;
+  }
+  return `${url.origin}${url.pathname.replace(
+    /\/+$/,
+    '',
+  )}${GCP_API_ALLOWLIST_PAGE_PATH}`;
 }

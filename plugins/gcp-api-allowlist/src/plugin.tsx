@@ -12,14 +12,17 @@ import {
   createRouteRef,
   PageBlueprint,
 } from '@backstage/frontend-plugin-api';
-import { GCP_API_ALLOWLIST_PLUGIN_ID } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+import {
+  GCP_API_ALLOWLIST_PAGE_PATH,
+  GCP_API_ALLOWLIST_PLUGIN_ID,
+} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
 import {
   GcpApiAllowlistClient,
   gcpApiAllowlistApiRef,
 } from './api/AllowlistClient';
 
 /** The page path in both frontend systems. */
-export const GCP_API_ALLOWLIST_PATH = '/gcp-api-allowlist';
+export const GCP_API_ALLOWLIST_PATH = GCP_API_ALLOWLIST_PAGE_PATH;
 
 const apiFactory = createApiFactory({
   api: gcpApiAllowlistApiRef,

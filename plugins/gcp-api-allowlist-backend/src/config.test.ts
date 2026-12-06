@@ -1,5 +1,9 @@
 import { ConfigReader } from '@backstage/config';
-import { AllowlistSettings, readAllowlistConfig } from './config';
+import {
+  AllowlistSettings,
+  readAllowlistConfig,
+  requestPageUrl,
+} from './config';
 
 describe('readAllowlistConfig', () => {
   it('applies the documented defaults (config.d.ts), shadow mode on', () => {
@@ -145,5 +149,36 @@ describe('boolean keys given as ${ENV_VAR} strings', () => {
     expect(s.shadowMode).toBe(true);
     expect(s.gitops.autoMergeAllowedTier).toBe(false);
     expect(s.itsm.recordSelfServiceChanges).toBe(true);
+  });
+});
+
+describe('requestPageUrl', () => {
+  it.each([
+    [
+      'https://backstage.example.com',
+      'https://backstage.example.com/gcp-api-allowlist',
+    ],
+    [
+      'https://backstage.example.com/',
+      'https://backstage.example.com/gcp-api-allowlist',
+    ],
+    [
+      'https://example.com/portal',
+      'https://example.com/portal/gcp-api-allowlist',
+    ],
+    ['http://localhost:3000', 'http://localhost:3000/gcp-api-allowlist'],
+  ])('links the page under app.baseUrl %s', (baseUrl, expected) => {
+    expect(requestPageUrl(new ConfigReader({ app: { baseUrl } }))).toBe(
+      expected,
+    );
+  });
+
+  it.each([
+    ['no app.baseUrl', {}],
+    ['a non-HTTP scheme', { app: { baseUrl: 'ftp://example.com' } }],
+    ['text that is not a URL', { app: { baseUrl: 'not a url' } }],
+    ['a URL with a query', { app: { baseUrl: 'https://example.com/?x=1' } }],
+  ])('gives no link for %s', (_name, data) => {
+    expect(requestPageUrl(new ConfigReader(data))).toBeUndefined();
   });
 });

@@ -141,6 +141,7 @@ export function ChangeHistory(props: {
           <th scope="col">Date</th>
           <th scope="col">By</th>
           <th scope="col">APIs</th>
+          <th scope="col">Reason</th>
           <th scope="col">Status</th>
           <th scope="col">Links</th>
         </tr>
@@ -161,6 +162,8 @@ export function ChangeHistory(props: {
                 <div key={`-${s}`}>-{s}</div>
               ))}
             </td>
+            {/* Shown here only: the merge request description does not carry the requester's text. */}
+            <td style={{ whiteSpace: 'pre-wrap' }}>{item.justification}</td>
             <td>
               <StatusChip
                 status={COLOUR[item.gitopsStatus] ?? 'grey'}

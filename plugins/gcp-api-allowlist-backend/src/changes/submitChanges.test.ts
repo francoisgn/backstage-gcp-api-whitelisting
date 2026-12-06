@@ -44,6 +44,7 @@ function setup(
     lock?: ChangeLock;
     /** The audit append of this action fails (inside the ledger transaction). */
     failAuditOn?: string;
+    requestPageUrl?: string;
   } = {},
 ) {
   const changes = createMemoryChangeStore();
@@ -103,6 +104,9 @@ function setup(
       branchPrefix: 'backstage/api-allowlist',
       shadowMode: options.shadowMode ?? false,
       recordInItsm: true,
+      ...(options.requestPageUrl
+        ? { requestPageUrl: options.requestPageUrl }
+        : {}),
     },
     now: () => NOW,
     ledger: createMemoryLedger(changes, audit),
@@ -159,23 +163,70 @@ describe('createChangeSubmitter', () => {
     ['a GitLab quick action', 'x\n/merge\n/approve'],
     ['a mention and a closing keyword', 'cc @my-group\nFixes #12'],
     ['a fence break', '```\n/merge'],
-  ])('sends the reason inert in the description: %s', async (_name, reason) => {
-    const { submitter, gitops } = setup();
-    await submitter.submit(
-      USER,
-      PROJECT_A,
-      { ...ENABLE_ALLOWED, reason },
-      { mayToggle: true },
-    );
+    [
+      'a closing pattern with an issue URL',
+      'Closes https://gitlab.example.com/grp/iac/-/issues/12',
+    ],
+    ['a tracker key', 'Resolves PROJ-123'],
+    ['a GitLab reference form', 'Implementing GL-12 and [issue:12]'],
+  ])(
+    'keeps the reason out of every forge text and in the request row and audit: %s',
+    async (_name, text) => {
+      const reason = `${text} zq-reason-marker`;
+      const { submitter, gitops, changes, audit } = setup({
+        requestPageUrl: 'https://backstage.example.com/gcp-api-allowlist',
+      });
+      const result = await submitter.submit(
+        USER,
+        PROJECT_A,
+        { ...ENABLE_ALLOWED, reason },
+        { mayToggle: true },
+      );
 
-    const description = (
-      gitops as ReturnType<typeof createSimulatedGitOpsProvider>
-    ).requests[0].description;
-    expect(description).toContain('Reason:');
-    expect(description.split('\n').some(l => l.startsWith('/'))).toBe(false);
-    // A mention is an @ that no word character precedes (the requester's e-mail is not one).
-    expect(description).not.toMatch(/(^|[^\w.])@[A-Za-z0-9_-]/m);
-    expect(description).not.toMatch(/#\d/);
+      const sent = (gitops as ReturnType<typeof createSimulatedGitOpsProvider>)
+        .requests[0];
+      const forgeTexts: string[] = [
+        sent.title,
+        sent.description ?? '',
+        sent.commitMessage ?? '',
+        sent.branch,
+      ];
+      for (const forgeText of forgeTexts) {
+        expect(forgeText).not.toContain('zq-reason-marker');
+        // No closing keyword at all: whatever closing pattern an administrator set, nothing can match.
+        expect(forgeText).not.toMatch(
+          /\b(?:[Cc]los|[Ff]ix|[Rr]esolv|[Ii]mplement)/,
+        );
+        expect(forgeText).not.toMatch(/(^|[^\w.])@\S/m);
+        expect(forgeText.split('\n').some(l => l.startsWith('/'))).toBe(false);
+      }
+      // The facts a reviewer needs, all from the catalog and the request; the reason is one click away.
+      expect(sent.description).toContain(PROJECT_A);
+      expect(sent.description).toContain('allowed.googleapis.com');
+      expect(sent.description).toContain(sent.branch);
+      expect(sent.description).toContain(
+        'https://backstage.example.com/gcp-api-allowlist?project=proj-a',
+      );
+      expect(result.request.justification).toBe(reason);
+      expect(changes.rows[0].justification).toBe(reason);
+      expect(
+        audit.entries.find(e => e.action === 'gcp-api-allowlist.change.open')
+          ?.reason,
+      ).toBe(reason);
+    },
+  );
+
+  it('without a page URL the description names the request branch only', async () => {
+    const { submitter, gitops } = setup();
+    await submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
+      mayToggle: true,
+    });
+
+    const sent = (gitops as ReturnType<typeof createSimulatedGitOpsProvider>)
+      .requests[0];
+    expect(sent.description).toContain(sent.branch);
+    expect(sent.description).not.toMatch(/https?:/);
+    expect(sent.description).not.toContain(ENABLE_ALLOWED.reason);
   });
 
   it('gives the same branch for the same batch (deterministic)', async () => {

@@ -52,6 +52,25 @@ describe('ChangeHistory', () => {
     );
   });
 
+  it('shows the reason the merge request does not carry, as plain text', async () => {
+    renderHistory(
+      mockApi({
+        getHistory: jest.fn(async () => ({
+          items: [
+            historyItem({
+              justification: 'Closes #12 <b>for the nightly export</b>',
+            }),
+          ],
+        })),
+      }),
+    );
+    const row = await screen.findByRole('row', { name: /dev@example.com/ });
+    expect(
+      within(row).getByText('Closes #12 <b>for the nightly export</b>'),
+    ).toBeInTheDocument();
+    expect(row.querySelector('b')).toBeNull();
+  });
+
   it('hides empty and non-HTTPS links, and shows UNKNOWN as unknown, not failed', async () => {
     renderHistory(
       mockApi({
