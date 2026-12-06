@@ -1,0 +1,10 @@
+{
+    "big": 12345678901234567890,
+    "obj": {"a": 1,   "b": 2},
+    "gcp": {
+        "enabled_apis": [
+            "a.googleapis.com",
+            "b.googleapis.com"
+        ]
+    }
+}

@@ -6,7 +6,5 @@
       "b.googleapis.com"
     ]
   },
-  "labels": {
-    "team": "example"
-  }
+  "labels": { "team": "example" }
 }

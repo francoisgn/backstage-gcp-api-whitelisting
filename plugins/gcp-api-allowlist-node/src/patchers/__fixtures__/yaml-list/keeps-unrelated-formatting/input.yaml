@@ -1,0 +1,12 @@
+owners:
+- team-a
+description: "This is a long description string that a YAML serialiser folds because it is longer than eighty chars."
+obj:    {a: 1,   b: 2}
+gcp:
+  enabled_apis:
+    - b.googleapis.com
+
+    - c.googleapis.com # to remove
+    - "d.googleapis.com" # quoted
+other:
+- x

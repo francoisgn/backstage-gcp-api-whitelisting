@@ -24,10 +24,13 @@ Pure functions in `-common` (no I/O, no clock unless passed, no Backstage import
 
 Patchers in `-node`, behind the `GcpApiGitOpsPatcher` contract of spec §5.1 and its extension point:
 
-- `tfvars-list`: rewrites one list variable of a `.tfvars` file; the rest of the file, comments included, is kept
-  byte for byte; the list is written sorted, de-duplicated, one item per line.
-- `yaml-list`: rewrites a sequence at a dotted key path through the `yaml` document model, keeping comments.
-- `json-list`: rewrites an array at a dotted path, two-space indentation, trailing newline.
+- Every patcher is surgical: only the list's text changes, the rest of the file is kept byte for byte; a disable on
+  a list the file does not have changes nothing.
+- `tfvars-list`: rewrites one list variable of a `.tfvars` file (an HCL identifier); heredocs are opaque; the list
+  is written sorted, de-duplicated, one item per line.
+- `yaml-list`: rewrites a sequence at a dotted key path (source ranges from the `yaml` library); kept items keep
+  their line, comment lines move with their item.
+- `json-list`: rewrites an array at a dotted path, one item per line, indented like the file.
 - Each patcher is tested with golden files (input, change, expected output) and an idempotence test.
 
 ## Consequences
