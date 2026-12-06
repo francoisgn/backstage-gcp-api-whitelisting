@@ -24,7 +24,7 @@ gcpApiAllowlist:
     filePathTemplate: "projects/{environment}/{projectId}/apis.auto.tfvars"
     variableName: activate_apis       # tfvars variable, or dotted key path for yaml-list / json-list
     autoMergeAllowedTier: false       # true: auto-merge once the pipeline passes (allowed tier); not applied yet, ADR 0006
-    branchPrefix: "backstage/api-allowlist"
+    branchPrefix: "backstage/api-allowlist"   # at most 100 characters
 
   itsm:
     recordSelfServiceChanges: true    # who, when, project, APIs, MR/PR link, through the gcp-core ITSM hook

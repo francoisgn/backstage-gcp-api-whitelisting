@@ -5,6 +5,7 @@ import {
 } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
 import { configBoolean } from '@belayline/backstage-plugin-gcp-core-common';
 import { z } from 'zod';
+import { MAX_BRANCH_PREFIX_LENGTH } from './changes/forgeText';
 
 // Links are HTTPS only (SUITE.md §5).
 const https = z.string().regex(/^https:\/\/\S+$/, 'must be an https:// URL');
@@ -35,7 +36,12 @@ const schema = z.strictObject({
         .default('projects/{environment}/{projectId}/apis.auto.tfvars'),
       variableName: z.string().min(1).default('activate_apis'),
       autoMergeAllowedTier: configBoolean(false),
-      branchPrefix: z.string().min(1).default('backstage/api-allowlist'),
+      // The branch is `<prefix>/<project id>/<hash>`: bounded so that it stays under the branch limit (forgeText).
+      branchPrefix: z
+        .string()
+        .min(1)
+        .max(MAX_BRANCH_PREFIX_LENGTH)
+        .default('backstage/api-allowlist'),
     })
 
     .prefault({} as never),

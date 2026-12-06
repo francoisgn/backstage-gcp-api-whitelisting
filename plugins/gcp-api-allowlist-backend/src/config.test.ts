@@ -88,10 +88,23 @@ describe('readAllowlistConfig', () => {
       { catalog: { url: 'ftp://git.example.com/c.git' } },
       'gcpApiAllowlist.catalog.url',
     ],
+    [
+      { gitops: { branchPrefix: 'b'.repeat(101) } },
+      'gcpApiAllowlist.gitops.branchPrefix',
+    ],
   ])('refuses %j, naming the key', (section, key) => {
     expect(() =>
       readAllowlistConfig(new ConfigReader({ gcpApiAllowlist: section })),
     ).toThrow(key);
+  });
+
+  it('accepts a branch prefix of 100 characters, so that every branch stays under 200', () => {
+    const branchPrefix = 'b'.repeat(100);
+    expect(
+      readAllowlistConfig(
+        new ConfigReader({ gcpApiAllowlist: { gitops: { branchPrefix } } }),
+      ).gitops.branchPrefix,
+    ).toBe(branchPrefix);
   });
 });
 

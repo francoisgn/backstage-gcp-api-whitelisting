@@ -77,7 +77,8 @@ export interface Config {
        */
       autoMergeAllowedTier?: boolean;
       /**
-       * Prefix of the branches the plugin creates.
+       * Prefix of the branches the plugin creates, at most 100 characters: the branch is
+       * `<prefix>/<project id>/<hash>` and stays under the 200 characters gcp-core's GitOps provider accepts.
        * @default "backstage/api-allowlist"
        */
       branchPrefix?: string;

@@ -12,6 +12,10 @@ import {
   AuditEntry,
   GcpCoreError,
 } from '@belayline/backstage-plugin-gcp-core-common';
+import {
+  LoadedCatalog,
+  parseCatalog,
+} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
 import { createBuiltInPatcher } from '@belayline/backstage-plugin-gcp-api-allowlist-node';
 import { testCatalog } from '../database/testFixtures';
 import { createProjectApiReader } from '../projects/projectApis';
@@ -45,8 +49,11 @@ function setup(
     /** The audit append of this action fails (inside the ledger transaction). */
     failAuditOn?: string;
     requestPageUrl?: string;
+    projectId?: string;
+    catalog?: LoadedCatalog;
   } = {},
 ) {
+  const projectId = options.projectId ?? PROJECT_A;
   const changes = createMemoryChangeStore();
   const memoryAudit = createInMemoryAuditLog({ now: () => NOW });
   const audit = Object.assign(Object.create(memoryAudit), {
@@ -60,13 +67,17 @@ function setup(
   }) as typeof memoryAudit;
   const gitops =
     options.gitops ??
-    createSimulatedGitOpsProvider({ files: { [REPO]: { [FILE]: TFVARS } } });
+    createSimulatedGitOpsProvider({
+      files: {
+        [REPO]: { [`projects/dev/${projectId}/apis.auto.tfvars`]: TFVARS },
+      },
+    });
   const itsm = options.itsm ?? createSimulatedItsmHook();
   const projects = createSimulatedProjectAccessResolver({
     everyoneReads: false,
     projects: [
       {
-        projectId: PROJECT_A,
+        projectId,
         displayName: 'A',
         ...(options.environment === null
           ? {}
@@ -79,9 +90,9 @@ function setup(
   const reader = createProjectApiReader({
     projects,
     serviceUsage: createSimulatedServiceUsageClient({
-      [PROJECT_A]: ['locked.googleapis.com'],
+      [projectId]: ['locked.googleapis.com'],
     }),
-    catalog: () => testCatalog(),
+    catalog: () => options.catalog ?? testCatalog(),
     openChanges: id => changes.listOpen(id),
     activeExceptions: async () => [],
     ignoreServices: [],
@@ -215,6 +226,77 @@ describe('createChangeSubmitter', () => {
       ).toBe(reason);
     },
   );
+
+  it('caps the title and the commit subject of a 200-API batch, and keeps the full list in the description', async () => {
+    const projectId = `p${'x'.repeat(28)}1`;
+    const many = Array.from(
+      { length: 200 },
+      (_, i) => `service-${String(i).padStart(3, '0')}.googleapis.com`,
+    );
+    const parsed = parseCatalog(
+      `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
+kind: ApiAllowlistCatalog
+metadata:
+  name: large
+  updatedAt: "2026-12-01"
+apis:
+${many
+  .map(
+    s =>
+      `  - service: ${s}\n    displayName: ${s}\n    category: Examples\n    tier: allowed`,
+  )
+  .join('\n')}
+`,
+    );
+    if (!parsed.ok) throw new Error('invalid large catalog');
+    const { submitter, gitops, itsm } = setup({
+      projectId,
+      catalog: parsed.catalog,
+    });
+    expect(projectId).toHaveLength(30);
+
+    const result = await submitter.submit(
+      USER,
+      projectId,
+      { toggles: many.map(service => ({ service, enable: true })) },
+      { mayToggle: true },
+    );
+
+    expect(result.request.status).toBe('MR_OPEN');
+    const sent = (gitops as ReturnType<typeof createSimulatedGitOpsProvider>)
+      .requests[0];
+    for (const line of [sent.title, sent.commitMessage ?? '']) {
+      expect(line.length).toBeLessThanOrEqual(255);
+      expect(line).toMatch(
+        new RegExp(
+          `^API allowlist: ${projectId}: \\+200 / -0 \\(\\+service-000\\.googleapis\\.com, .* and \\d+ more\\)$`,
+        ),
+      );
+    }
+    expect(sent.branch.length).toBeLessThanOrEqual(200);
+    for (const service of many) expect(sent.description).toContain(service);
+    const event = (itsm as ReturnType<typeof createSimulatedItsmHook>)
+      .events[0];
+    expect(event.summary.length).toBeLessThanOrEqual(
+      250 - '[gcp-api-allowlist] '.length - projectId.length - 2,
+    );
+    expect(event.summary).toMatch(/^\+200 \/ -0 \(.* and \d+ more\)$/);
+    expect(event.details).toMatchObject({ apisToEnable: many });
+  });
+
+  it('lists every API in a title that fits', async () => {
+    const { submitter, gitops } = setup();
+    await submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
+      mayToggle: true,
+    });
+
+    const sent = (gitops as ReturnType<typeof createSimulatedGitOpsProvider>)
+      .requests[0];
+    expect(sent.title).toBe(
+      'API allowlist: proj-a: +1 / -0 (+allowed.googleapis.com)',
+    );
+    expect(sent.commitMessage).toBe(sent.title);
+  });
 
   it('without a page URL the description names the request branch only', async () => {
     const { submitter, gitops } = setup();

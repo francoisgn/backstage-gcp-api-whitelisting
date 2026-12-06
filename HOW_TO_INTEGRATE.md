@@ -50,7 +50,9 @@ service account, a permission, a repository or a ticket project. Never write a c
    (GitLab closes the issues a closing pattern names in a description, fenced or not). The merge or pull request
    description carries the requester, the project, the APIs, the request branch and a link to the plugin's page under
    `app.baseUrl` (`<app.baseUrl>/gcp-api-allowlist?project=<projectId>`; no link without an http(s) `app.baseUrl`).
-   Reviewers who must read the reason open that link.
+   Reviewers who must read the reason open that link. The title and the commit subject are capped at 255 characters
+   (GitLab's title limit): a large batch shows the counts, the first APIs and "and n more"; the description keeps the
+   full list. `gitops.branchPrefix` is at most 100 characters, so that every branch stays under 200.
 6. **ITSM**: whether changes are recorded (Jira Data Center or Cloud, issues, webhook) and in which project.
 
 ## Phase 2. Write the catalog

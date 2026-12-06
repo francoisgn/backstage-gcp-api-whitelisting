@@ -24,6 +24,11 @@ import {
 import { createHash } from 'node:crypto';
 import type { ChangeRequest, Stores } from '../database/stores';
 import { UnprocessableError } from './errors';
+import {
+  FORGE_TITLE_MAX_LENGTH,
+  fitList,
+  ITSM_SUMMARY_MAX_LENGTH,
+} from './forgeText';
 import type { ChangeLedger } from './ledger';
 import type { ProjectApiReader, UserScope } from '../projects/projectApis';
 
@@ -488,10 +493,18 @@ export function createChangeSubmitter(options: {
     const branchFor = (attempt: number) =>
       attempt === 1 ? baseBranch : `${baseBranch}-${attempt}`;
     let branch = branchFor(firstAttempt);
-    const summary = `${projectId}: ${diff.summary} (${[
+    // Title, commit subject and ITSM summary are capped (forgeText): the description and the ITSM details keep the
+    // full list.
+    const changed = [
       ...diff.apisToEnable.map(s => `+${s}`),
       ...diff.apisToDisable.map(s => `-${s}`),
-    ].join(', ')})`;
+    ];
+    const title = fitList(
+      `API allowlist: ${projectId}: ${diff.summary}`,
+      changed,
+      FORGE_TITLE_MAX_LENGTH,
+    );
+    const summary = fitList(diff.summary, changed, ITSM_SUMMARY_MAX_LENGTH);
     // shadowWrite's audit entry is held back and written in the transaction of the row it describes.
     const held = holdAudit();
     let written;
@@ -522,7 +535,7 @@ export function createChangeSubmitter(options: {
               repository: settings.repository,
               baseBranch: settings.targetBranch,
               branch,
-              title: `API allowlist: ${summary}`,
+              title,
               description: changeDescription({
                 actorEmail: user.email,
                 projectId,
@@ -534,7 +547,7 @@ export function createChangeSubmitter(options: {
                   ? { requestPageUrl: settings.requestPageUrl }
                   : {}),
               }),
-              commitMessage: `API allowlist: ${summary}`,
+              commitMessage: title,
               mutations: [replaceFileMutation(path, after)],
               actorEmail: user.email,
             };
