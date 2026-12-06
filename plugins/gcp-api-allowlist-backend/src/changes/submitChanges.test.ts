@@ -432,4 +432,28 @@ describe('createChangeSubmitter', () => {
       ]);
     });
   });
+
+  describe('the patch base', () => {
+    it.each([
+      ['missing', {}, 'iac-file-missing'],
+      ['empty', { [FILE]: '' }, 'iac-file-empty'],
+      ['blank', { [FILE]: '  \n' }, 'iac-file-empty'],
+    ])(
+      'refuses a %s IaC file instead of planning a patch from an empty base',
+      async (_label, files, reason) => {
+        const gitops = createSimulatedGitOpsProvider({
+          files: { [REPO]: files as Record<string, string> },
+        });
+        const { submitter, changes, audit } = setup({ gitops });
+        await expect(
+          submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
+            mayToggle: true,
+          }),
+        ).rejects.toMatchObject({ code: 'CONFLICT', details: { reason } });
+        expect(gitops.requests).toHaveLength(0);
+        expect(changes.rows.map(r => r.status)).toEqual(['FAILED']);
+        expect(audit.entries[0]?.details).toMatchObject({ reason, file: FILE });
+      },
+    );
+  });
 });

@@ -286,11 +286,12 @@ export function createChangeSubmitter(options: {
     }
 
     // The patch base: content and the commit that last changed it (gcp-core readFileVersion), recorded in the audit
-    // so that a reviewer sees which version of the file the diff applies to. A missing file starts empty.
+    // so that a reviewer sees which version of the file the diff applies to.
     let before: string;
     let baseCommitSha: string | undefined;
+    let version: { content: string; commitSha: string } | undefined;
     try {
-      const version = await options.gitops.readFileVersion(
+      version = await options.gitops.readFileVersion(
         settings.repository,
         path,
         settings.targetBranch,
@@ -301,6 +302,24 @@ export function createChangeSubmitter(options: {
       return fail(sanitizeProviderError(error, 'read-failed'), 'read-failed', {
         file: path,
       });
+    }
+    // Never plan a patch from an empty base: a missing file, or an empty answer (a provider that could not return
+    // the content), would write a list holding only this batch and drop every API the file enables today.
+    if (before.trim() === '') {
+      const reason =
+        version === undefined ? 'iac-file-missing' : 'iac-file-empty';
+      return fail(
+        new GcpCoreError(
+          'CONFLICT',
+          'the IaC file of the project cannot be patched',
+          {
+            reason,
+            file: path,
+          },
+        ),
+        reason,
+        { file: path },
+      );
     }
 
     let after: string;
