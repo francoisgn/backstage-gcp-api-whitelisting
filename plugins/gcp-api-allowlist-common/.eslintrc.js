@@ -29,5 +29,4 @@ module.exports = boundary(__dirname, [
   '@backstage/plugin-*-react/**',
   'express',
   'express/**',
-  'node:*',
 ]);

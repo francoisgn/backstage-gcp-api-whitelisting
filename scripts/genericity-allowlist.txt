@@ -20,3 +20,9 @@ url-host  README.md  img.shields.io  # README technology badges (harness README 
 url-host  README.md  buymeacoffee.com  # the suite's Buy Me a Coffee badge (SUITE.md §9)
 # Fixed public identifiers that are product facts, not adopter values.
 url-host  *  serviceusage.googleapis.com  # Service Usage API endpoint, the documented services.list URL (ADR 0002)
+url-host  plugins/gcp-api-allowlist-common/src/contracts/jsonSchema.ts  francoisgn.github.io  # base of the schemas' `$id`, a product constant of this project (ADR 0004)
+url-host  schemas/*.schema.json  francoisgn.github.io  # `$id` of the published schemas, generated from the contracts (ADR 0004)
+url-host  schemas/*.schema.json  json-schema.org  # `$schema` of the published schemas: the draft 2020-12 meta-schema identifier
+url-host  plugins/gcp-api-allowlist-common/src/contracts/jsonSchema.test.ts  json-schema.org  # the test pins the `$schema` draft 2020-12 identifier
+url-host  docs/adr/0004-*  json-schema.org  # JSON Schema specification, cited
+url-host  *  zod.dev  # Zod official documentation (contracts library)

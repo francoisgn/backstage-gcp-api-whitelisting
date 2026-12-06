@@ -1,0 +1,7 @@
+# expect: /metadata/updatedAt
+apiVersion: gcp-api-allowlist.backstage.io/v1
+kind: ApiAllowlistCatalog
+metadata:
+  name: bad
+  updatedAt: yesterday
+apis: []

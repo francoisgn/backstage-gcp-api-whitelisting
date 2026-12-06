@@ -1,0 +1,9 @@
+# expect: /apis/0/tier
+apiVersion: gcp-api-allowlist.backstage.io/v1
+kind: ApiAllowlistCatalog
+metadata:
+  name: bad
+apis:
+  - service: example.googleapis.com
+    displayName: Example API
+    category: Examples

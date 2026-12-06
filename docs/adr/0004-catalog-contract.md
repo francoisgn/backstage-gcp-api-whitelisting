@@ -41,8 +41,9 @@ For `locked`:
   `kind: ApiWhitelistCatalog` (the spec's original names) as deprecated aliases, and reports a `deprecated-alias`
   warning so that the adopter renames the file. "whitelist" appears nowhere else in code, UI or docs (D6).
 - Tiers: `allowed | restricted | forbidden | locked`.
-- The JSON Schema (draft 2020-12) `schemas/api-allowlist-catalog.schema.json` is generated from the Zod contract in
-  `-common` (`yarn schemas:generate`), and `yarn schemas:check` fails when the committed file is stale. Conformance
+- The JSON Schema (draft 2020-12, [specification](https://json-schema.org/draft/2020-12))
+  `schemas/api-allowlist-catalog.schema.json` is generated from the Zod contract in `-common` with Zod's
+  `toJSONSchema` ([Zod JSON Schema](https://zod.dev/json-schema)) (`yarn schemas:generate`), and `yarn schemas:check` fails when the committed file is stale. Conformance
   tests validate every example under `schemas/examples/` with both the JSON Schema (Ajv) and the Zod contract.
 - Rules JSON Schema cannot express (unique `service` entries, `dependencies` naming catalog services) are enforced by
   the loader and listed in the schema description.

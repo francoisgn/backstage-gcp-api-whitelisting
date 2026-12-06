@@ -1,0 +1,6 @@
+# The smallest valid catalog: the header and an empty list.
+apiVersion: gcp-api-allowlist.backstage.io/v1
+kind: ApiAllowlistCatalog
+metadata:
+  name: empty
+apis: []
