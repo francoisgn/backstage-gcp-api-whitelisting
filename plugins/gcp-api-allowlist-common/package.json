@@ -1,0 +1,45 @@
+{
+  "name": "@belayline/backstage-plugin-gcp-api-allowlist-common",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "Isomorphic contracts and pure engines of the GCP API allowlist plugin for Backstage.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "publishConfig": {
+    "access": "public",
+    "main": "dist/index.cjs.js",
+    "types": "dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/francoisgn/backstage-gcp-api-whitelisting",
+    "directory": "plugins/gcp-api-allowlist-common"
+  },
+  "backstage": {
+    "role": "common-library",
+    "pluginId": "gcp-api-allowlist",
+    "pluginPackages": [
+      "@belayline/backstage-plugin-gcp-api-allowlist",
+      "@belayline/backstage-plugin-gcp-api-allowlist-backend",
+      "@belayline/backstage-plugin-gcp-api-allowlist-common",
+      "@belayline/backstage-plugin-gcp-api-allowlist-node"
+    ]
+  },
+  "scripts": {
+    "build": "backstage-cli package build",
+    "lint": "backstage-cli package lint",
+    "test": "backstage-cli package test",
+    "clean": "backstage-cli package clean"
+  },
+  "sideEffects": false,
+  "dependencies": {
+    "yaml": "^2.2.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@backstage/cli": "^0.36.8",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1"
+  }
+}

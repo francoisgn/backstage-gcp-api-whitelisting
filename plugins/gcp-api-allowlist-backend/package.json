@@ -1,0 +1,53 @@
+{
+  "name": "@belayline/backstage-plugin-gcp-api-allowlist-backend",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "Backend of the GCP API allowlist plugin for Backstage (New Backend System).",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "publishConfig": {
+    "access": "public",
+    "main": "dist/index.cjs.js",
+    "types": "dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/francoisgn/backstage-gcp-api-whitelisting",
+    "directory": "plugins/gcp-api-allowlist-backend"
+  },
+  "backstage": {
+    "role": "backend-plugin",
+    "pluginId": "gcp-api-allowlist",
+    "pluginPackages": [
+      "@belayline/backstage-plugin-gcp-api-allowlist",
+      "@belayline/backstage-plugin-gcp-api-allowlist-backend",
+      "@belayline/backstage-plugin-gcp-api-allowlist-common",
+      "@belayline/backstage-plugin-gcp-api-allowlist-node"
+    ]
+  },
+  "scripts": {
+    "build": "backstage-cli package build",
+    "lint": "backstage-cli package lint",
+    "test": "backstage-cli package test",
+    "clean": "backstage-cli package clean"
+  },
+  "configSchema": "config.d.ts",
+  "files": [
+    "dist",
+    "config.d.ts"
+  ],
+  "dependencies": {
+    "@backstage/backend-plugin-api": "^1.12.0",
+    "@belayline/backstage-plugin-gcp-api-allowlist-common": "workspace:^",
+    "@belayline/backstage-plugin-gcp-api-allowlist-node": "workspace:^",
+    "express": "^4.22.1"
+  },
+  "devDependencies": {
+    "@backstage/backend-test-utils": "^1.12.0",
+    "@backstage/cli": "^0.36.8",
+    "@types/express": "^4.17.25",
+    "@types/supertest": "^7.2.1",
+    "supertest": "^7.3.2"
+  }
+}
