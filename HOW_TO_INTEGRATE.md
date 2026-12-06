@@ -98,7 +98,9 @@ The backend needs:
    switchboard by category. A user with `read` only sees disabled switches with the reason.
 4. In shadow mode, stage a toggle on a test project and apply: the audit log shows `shadow_skip` with the exact diff
    that would have been committed. Review the diff with the IaC owner.
-5. Only then set `shadowMode: false` (an operator decision) and repeat with one real request.
+5. Only then set `shadowMode: false` (an operator decision) and repeat with one real request. The backend refuses to
+   start with shadow mode off while a writer is simulated (`gcpApiAllowlist.simulated`, a simulated gcp-core GitOps
+   provider, or a simulated gcp-core ITSM when changes are recorded): configure the real providers first.
 
 ## Phase 7. Report upstream
 

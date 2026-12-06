@@ -78,4 +78,41 @@ describe('gcpApiAllowlistPlugin', () => {
       expect.stringContaining('not configured'),
     );
   });
+
+  it.each([
+    [
+      'the plugin simulated',
+      { simulated: true },
+      {
+        shadowMode: false,
+        gitops: {
+          provider: 'gitlab',
+          baseUrl: 'https://git.example.com',
+          token: 'not-a-token',
+        },
+      },
+    ],
+    ['gcp-core GitOps simulated (its default)', {}, { shadowMode: false }],
+  ])(
+    'refuses to start with shadow mode off and %s: a write would only be pretended',
+    async (_label, allowlist, gcpCore) => {
+      await expect(
+        startTestBackend({
+          features: [
+            gcpApiAllowlistPlugin,
+            mockServices.rootConfig.factory({
+              data: {
+                gcpCore,
+                gcpApiAllowlist: {
+                  shadowMode: false,
+                  catalog: { source: 'local', filePath: 'catalog.yaml' },
+                  ...allowlist,
+                },
+              },
+            }),
+          ],
+        }),
+      ).rejects.toThrow(/shadowMode is false but .*simulated/);
+    },
+  );
 });

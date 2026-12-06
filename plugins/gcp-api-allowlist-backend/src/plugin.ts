@@ -121,6 +121,28 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
 
         const shadowMode =
           settings.shadowMode || deps.gcpCore.settings.shadowMode;
+        // With shadow mode off, a simulated writer would pretend to open merge requests or tickets: refuse to start.
+        const simulatedWriters = [
+          ...(settings.simulated
+            ? [`${GCP_API_ALLOWLIST_CONFIG_ROOT}.simulated`]
+            : []),
+          ...(!settings.simulated &&
+          deps.gcpCore.settings.gitopsProvider === 'simulated'
+            ? ['gcpCore.gitops (simulated provider)']
+            : []),
+          ...(!settings.simulated &&
+          settings.itsm.recordSelfServiceChanges &&
+          deps.gcpCore.settings.itsmMode === 'simulated'
+            ? ['gcpCore.itsm (simulated mode)']
+            : []),
+        ];
+        if (!shadowMode && simulatedWriters.length > 0) {
+          throw new Error(
+            `Invalid configuration: shadowMode is false but the writes are simulated (${simulatedWriters.join(
+              ', ',
+            )}); turn shadow mode back on or configure the real providers`,
+          );
+        }
         const modes: Record<string, string> = {
           projects: deps.gcpCore.projects.id,
           serviceUsage: settings.simulated ? 'simulated' : 'gcp-core',
