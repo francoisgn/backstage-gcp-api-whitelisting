@@ -34,7 +34,10 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           res.json({ status: 'ok' });
         });
         httpRouter.use(router);
-        httpRouter.addAuthPolicy({ path: '/v1/health', allow: 'unauthenticated' });
+        httpRouter.addAuthPolicy({
+          path: '/v1/health',
+          allow: 'unauthenticated',
+        });
       },
     });
   },

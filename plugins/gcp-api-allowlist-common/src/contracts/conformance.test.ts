@@ -26,6 +26,21 @@ const list = (dir: string) =>
 const read = (dir: string, file: string) =>
   fs.readFileSync(path.join(EXAMPLES, dir, file), 'utf8');
 
+// The path Ajv names: for `required` and `additionalProperties`, the property itself, as Zod reports it.
+function ajvPath(e: { keyword: string; instancePath: string; params: object }) {
+  const params = e.params as {
+    missingProperty?: string;
+    additionalProperty?: string;
+  };
+  if (e.keyword === 'required') {
+    return `${e.instancePath}/${params.missingProperty}`;
+  }
+  if (e.keyword === 'additionalProperties') {
+    return `${e.instancePath}/${params.additionalProperty}`;
+  }
+  return e.instancePath;
+}
+
 describe('catalog examples', () => {
   it('has examples in both folders', () => {
     expect(list('valid').length).toBeGreaterThanOrEqual(3);
@@ -51,15 +66,7 @@ describe('catalog examples', () => {
       expect(toContractIssues(zod.error!).map(i => i.path)).toContain(expected);
 
       expect(validate(doc)).toBe(false);
-      const ajvPaths = (validate.errors ?? []).map(e =>
-        e.keyword === 'required'
-          ? `${e.instancePath}/${(e.params as { missingProperty: string }).missingProperty}`
-          : e.keyword === 'additionalProperties'
-          ? `${e.instancePath}/${
-              (e.params as { additionalProperty: string }).additionalProperty
-            }`
-          : e.instancePath,
-      );
+      const ajvPaths = (validate.errors ?? []).map(ajvPath);
       expect(ajvPaths).toContain(expected);
     },
   );

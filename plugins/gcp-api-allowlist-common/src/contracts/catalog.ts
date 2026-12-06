@@ -15,7 +15,8 @@ export const CATALOG_KIND = 'ApiAllowlistCatalog';
  *
  * @public
  */
-export const DEPRECATED_CATALOG_API_VERSION = 'gcp-api-whitelist.backstage.io/v1';
+export const DEPRECATED_CATALOG_API_VERSION =
+  'gcp-api-whitelist.backstage.io/v1';
 /** @public */
 export const DEPRECATED_CATALOG_KIND = 'ApiWhitelistCatalog';
 
@@ -24,7 +25,12 @@ export const DEPRECATED_CATALOG_KIND = 'ApiWhitelistCatalog';
  *
  * @public
  */
-export const API_TIERS = ['allowed', 'restricted', 'forbidden', 'locked'] as const;
+export const API_TIERS = [
+  'allowed',
+  'restricted',
+  'forbidden',
+  'locked',
+] as const;
 /** @public */
 export type ApiTier = (typeof API_TIERS)[number];
 
