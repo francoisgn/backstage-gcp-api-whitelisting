@@ -22,6 +22,7 @@ import {
   ChangeLock,
   changeBranchName,
   createChangeSubmitter,
+  MAX_BRANCH_ATTEMPTS,
 } from './submitChanges';
 
 const PROJECT_A = 'proj-a';
@@ -156,29 +157,24 @@ describe('createChangeSubmitter', () => {
     ['a GitLab quick action', 'x\n/merge\n/approve'],
     ['a mention and a closing keyword', 'cc @my-group\nFixes #12'],
     ['a fence break', '```\n/merge'],
-  ])(
-    'sends the reason inert in the description: %s',
-    async (_name, reason) => {
-      const { submitter, gitops } = setup();
-      await submitter.submit(
-        USER,
-        PROJECT_A,
-        { ...ENABLE_ALLOWED, reason },
-        { mayToggle: true },
-      );
+  ])('sends the reason inert in the description: %s', async (_name, reason) => {
+    const { submitter, gitops } = setup();
+    await submitter.submit(
+      USER,
+      PROJECT_A,
+      { ...ENABLE_ALLOWED, reason },
+      { mayToggle: true },
+    );
 
-      const description = (
-        gitops as ReturnType<typeof createSimulatedGitOpsProvider>
-      ).requests[0].description;
-      expect(description).toContain('Reason:');
-      expect(description.split('\n').some(l => l.startsWith('/'))).toBe(
-        false,
-      );
-      // A mention is an @ that no word character precedes (the requester's e-mail is not one).
-      expect(description).not.toMatch(/(^|[^\w.])@[A-Za-z0-9_-]/m);
-      expect(description).not.toMatch(/#\d/);
-    },
-  );
+    const description = (
+      gitops as ReturnType<typeof createSimulatedGitOpsProvider>
+    ).requests[0].description;
+    expect(description).toContain('Reason:');
+    expect(description.split('\n').some(l => l.startsWith('/'))).toBe(false);
+    // A mention is an @ that no word character precedes (the requester's e-mail is not one).
+    expect(description).not.toMatch(/(^|[^\w.])@[A-Za-z0-9_-]/m);
+    expect(description).not.toMatch(/#\d/);
+  });
 
   it('gives the same branch for the same batch (deterministic)', async () => {
     const a = setup();
@@ -217,6 +213,74 @@ describe('createChangeSubmitter', () => {
     });
     expect(base?.commitSha).toMatch(/^[0-9a-f]{40}$/);
     expect(String(entry?.details?.after)).toContain('"allowed.googleapis.com"');
+  });
+
+  it('lets a closed (REJECTED) batch be submitted again, on a new branch', async () => {
+    const { submitter, changes, gitops } = setup();
+    const first = await submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
+      mayToggle: true,
+    });
+    // The reviewer closed the request; the history stored REJECTED. The branch is left on the forge.
+    await changes.update(first.request.id, { status: 'REJECTED', now: NOW });
+
+    const second = await submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
+      mayToggle: true,
+    });
+
+    expect(second.request.status).toBe('MR_OPEN');
+    expect(second.request.branch).toBe(`${first.request.branch}-2`);
+    expect(
+      (gitops as ReturnType<typeof createSimulatedGitOpsProvider>).requests,
+    ).toHaveLength(2);
+  });
+
+  it('moves to the next branch when the provider says the branch exists (an orphan with no row)', async () => {
+    const sim = createSimulatedGitOpsProvider({
+      files: { [REPO]: { [FILE]: TFVARS } },
+    });
+    const tried: string[] = [];
+    const orphan: GcpGitOpsProvider = {
+      ...sim,
+      openChangeRequest: async input => {
+        tried.push(input.branch);
+        if (tried.length === 1) {
+          throw new GcpCoreError('CONFLICT', `Branch ${input.branch} exists`);
+        }
+        return sim.openChangeRequest(input);
+      },
+    };
+    const { submitter } = setup({ gitops: orphan });
+
+    const result = await submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
+      mayToggle: true,
+    });
+
+    expect(result.request.status).toBe('MR_OPEN');
+    expect(tried).toEqual([tried[0], `${tried[0]}-2`]);
+    expect(result.request.branch).toBe(`${tried[0]}-2`);
+  });
+
+  it('answers 409 branch-exists after a bounded number of taken branches, and records FAILED', async () => {
+    const tried: string[] = [];
+    const taken: GcpGitOpsProvider = {
+      ...createSimulatedGitOpsProvider({
+        files: { [REPO]: { [FILE]: TFVARS } },
+      }),
+      openChangeRequest: async input => {
+        tried.push(input.branch);
+        throw new GcpCoreError('CONFLICT', `Branch ${input.branch} exists`);
+      },
+    };
+    const { submitter, changes } = setup({ gitops: taken });
+
+    await expect(
+      submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      details: { reason: 'branch-exists' },
+    });
+    expect(tried).toHaveLength(MAX_BRANCH_ATTEMPTS);
+    expect(changes.rows.map(r => r.status)).toEqual(['FAILED']);
   });
 
   it('marks the request FAILED and opens no ticket when the git provider fails', async () => {

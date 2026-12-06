@@ -4,7 +4,7 @@ import type {
   NewChangeRequest,
   Stores,
 } from '../database/stores';
-import { OPEN_STATUSES } from '../database/stores';
+import { isBranchAttempt, OPEN_STATUSES } from '../database/stores';
 import type { ChangeStore } from './submitChanges';
 
 /** In-memory twin of the change-request store, for tests and the local simulator. */
@@ -49,6 +49,14 @@ export function createMemoryChangeStore(): ChangeStore &
         .reverse()
         .slice(0, limit)
         .map(r => ({ ...r }));
+    },
+    async countBranchAttempts(projectId: string, branch: string) {
+      return rows.filter(
+        r =>
+          r.projectId === projectId &&
+          r.branch !== undefined &&
+          isBranchAttempt(r.branch, branch),
+      ).length;
     },
     async listOpen(projectId: string) {
       return rows

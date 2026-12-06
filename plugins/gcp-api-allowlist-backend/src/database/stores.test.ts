@@ -111,6 +111,36 @@ describeWithPostgres('database (PostgreSQL 16)', () => {
     );
   });
 
+  it('counts the earlier attempts of a branch: itself and its -n suffixes, nothing else (#35 review, finding 2)', async () => {
+    const make = async (branch: string, projectId = 'PROJECT_B') => {
+      const row = await stores.changes.create({
+        projectId,
+        actorEmail: 'user@example.com',
+        kind: 'SELF_SERVICE',
+        apisToEnable: ['a.googleapis.com'],
+        apisToDisable: [],
+        status: 'REJECTED',
+        now,
+      });
+      await stores.changes.update(row.id, { branch, now });
+    };
+    await make('p/PROJECT_B/abc_1');
+    await make('p/PROJECT_B/abc_1-2');
+    await make('p/PROJECT_B/abcx1');
+    await make('p/PROJECT_B/abc_1-2x');
+    await make('p/PROJECT_B/abc_1', 'PROJECT_C');
+
+    expect(
+      await stores.changes.countBranchAttempts(
+        'PROJECT_B',
+        'p/PROJECT_B/abc_1',
+      ),
+    ).toBe(2);
+    expect(
+      await stores.changes.countBranchAttempts('PROJECT_B', 'p/PROJECT_B/zzz'),
+    ).toBe(0);
+  });
+
   it('returns only the active exceptions of a project', async () => {
     await stores.exceptions.create({
       projectId: 'PROJECT_A',

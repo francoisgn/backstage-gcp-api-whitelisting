@@ -30,8 +30,15 @@ import type { ProjectApiReader, UserScope } from '../projects/projectApis';
 
 export type ChangeStore = Pick<
   Stores['changes'],
-  'create' | 'update' | 'listOpen'
+  'create' | 'update' | 'listOpen' | 'countBranchAttempts'
 >;
+
+/**
+ * Branches tried for one submission when the provider says a branch already exists (a branch left by a request that
+ * was closed, or by an attempt whose record was lost). The provider checks the branch before it writes anything, so
+ * trying the next name repeats no write.
+ */
+export const MAX_BRANCH_ATTEMPTS = 3;
 
 export interface ChangeBatch {
   toggles: StagedToggle[];
@@ -168,13 +175,30 @@ export function createChangeSubmitter(options: {
   const lock = options.lock ?? noLock;
   const ledger = options.ledger ?? directLedger(options.changes, options.audit);
   const { settings } = options;
-  const openChangeRequest = async (
-    input: Parameters<GcpGitOpsProvider['openChangeRequest']>[0],
+  type OpenInput = Parameters<GcpGitOpsProvider['openChangeRequest']>[0];
+  /**
+   * Opens the request on the first free branch from `firstAttempt`, at most {@link MAX_BRANCH_ATTEMPTS} names. Any
+   * error other than an existing branch, and the last existing branch, end the submission.
+   */
+  const openOnFreeBranch = async (
+    firstAttempt: number,
+    input: (attempt: number) => OpenInput,
   ) => {
-    try {
-      return await options.gitops.openChangeRequest(input);
-    } catch (error) {
-      throw sanitizeProviderError(error, 'open-failed');
+    for (let i = 0; ; i++) {
+      try {
+        return await options.gitops.openChangeRequest(input(firstAttempt + i));
+      } catch (error) {
+        if (safeErrorSummary(error).code !== 'CONFLICT') {
+          throw sanitizeProviderError(error, 'open-failed');
+        }
+        if (i + 1 >= MAX_BRANCH_ATTEMPTS) {
+          throw new GcpCoreError(
+            'CONFLICT',
+            'the change branches of this batch already exist; delete them or change the batch',
+            { reason: 'branch-exists' },
+          );
+        }
+      }
     }
   };
 
@@ -369,13 +393,19 @@ export function createChangeSubmitter(options: {
       );
     }
 
-    const branch = changeBranchName(
+    const baseBranch = changeBranchName(
       settings.branchPrefix,
       projectId,
       diff.apisToEnable,
       diff.apisToDisable,
       before,
     );
+    // A closed request leaves its branch behind: each new attempt of the same batch takes the next name.
+    const firstAttempt =
+      (await options.changes.countBranchAttempts(projectId, baseBranch)) + 1;
+    const branchFor = (attempt: number) =>
+      attempt === 1 ? baseBranch : `${baseBranch}-${attempt}`;
+    let branch = branchFor(firstAttempt);
     const summary = `${projectId}: ${diff.summary} (${[
       ...diff.apisToEnable.map(s => `+${s}`),
       ...diff.apisToDisable.map(s => `-${s}`),
@@ -402,15 +432,18 @@ export function createChangeSubmitter(options: {
         },
         // The provider's error text never reaches shadowWrite's audit entry or the client.
         write: () =>
-          openChangeRequest({
-            repository: settings.repository,
-            baseBranch: settings.targetBranch,
-            branch,
-            title: `API allowlist: ${summary}`,
-            description: changeDescription(user.email, batch.reason),
-            commitMessage: `API allowlist: ${summary}`,
-            mutations: [replaceFileMutation(path, after)],
-            actorEmail: user.email,
+          openOnFreeBranch(firstAttempt, attempt => {
+            branch = branchFor(attempt);
+            return {
+              repository: settings.repository,
+              baseBranch: settings.targetBranch,
+              branch,
+              title: `API allowlist: ${summary}`,
+              description: changeDescription(user.email, batch.reason),
+              commitMessage: `API allowlist: ${summary}`,
+              mutations: [replaceFileMutation(path, after)],
+              actorEmail: user.email,
+            };
           }),
       });
     } catch (error) {

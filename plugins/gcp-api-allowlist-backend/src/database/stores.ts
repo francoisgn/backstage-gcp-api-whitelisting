@@ -97,6 +97,15 @@ function toChangeRequest(row: any): ChangeRequest {
   return request;
 }
 
+/** Whether `candidate` is `branch` itself or one of its retries `branch-<n>`. */
+export function isBranchAttempt(candidate: string, branch: string) {
+  return (
+    candidate === branch ||
+    (candidate.startsWith(`${branch}-`) &&
+      /^\d+$/.test(candidate.slice(branch.length + 1)))
+  );
+}
+
 export function createStores(knex: Knex) {
   const catalog = {
     /** Replaces the cached catalog in one transaction (the last known good survives a restart). */
@@ -260,6 +269,24 @@ export function createStores(knex: Knex) {
         ])
         .limit(limit);
       return rows.map(toChangeRequest);
+    },
+
+    /**
+     * How many requests of a project already used this branch or one of its `-n` retries: the next attempt of the
+     * same batch takes a new branch, since a branch left by a closed request blocks its name.
+     */
+    async countBranchAttempts(
+      projectId: string,
+      branch: string,
+    ): Promise<number> {
+      const like = `${branch.replace(/[\\%_]/g, '\\$&')}-%`;
+      const rows: { branch: string }[] = await knex('api_change_requests')
+        .select('branch')
+        .where({ project_id: projectId })
+        .andWhere(q =>
+          q.where('branch', branch).orWhere('branch', 'like', like),
+        );
+      return rows.filter(r => isBranchAttempt(r.branch, branch)).length;
     },
 
     async listOpen(projectId: string): Promise<ChangeRequest[]> {
