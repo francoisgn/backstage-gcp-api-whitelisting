@@ -22,6 +22,8 @@ import {
   ChangeLock,
   changeBranchName,
   createChangeSubmitter,
+  fileChangeSummary,
+  MAX_AUDIT_DIFF_LENGTH,
   MAX_BRANCH_ATTEMPTS,
 } from './submitChanges';
 
@@ -212,7 +214,34 @@ describe('createChangeSubmitter', () => {
       baseCommitSha: base?.commitSha,
     });
     expect(base?.commitSha).toMatch(/^[0-9a-f]{40}$/);
-    expect(String(entry?.details?.after)).toContain('"allowed.googleapis.com"');
+    // The audit log is append-only: a digest of each version and the changed lines, never the whole file twice.
+    expect(entry?.details).not.toHaveProperty('before');
+    expect(entry?.details).not.toHaveProperty('after');
+    expect(entry?.details).toMatchObject({
+      fileChange: {
+        beforeSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+        afterSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+        diff: expect.stringContaining('+  "allowed.googleapis.com",'),
+      },
+    });
+  });
+
+  describe('fileChangeSummary', () => {
+    it('keeps the changed lines only, removed then added', () => {
+      const summary = fileChangeSummary('a\nb\nc\n', 'a\nc\nd\n');
+      expect(summary.diff).toBe('-b\n+d');
+      expect(summary.truncated).toBe(false);
+      expect(summary.beforeSha256).not.toBe(summary.afterSha256);
+    });
+
+    it('caps the diff of a large change and says so', () => {
+      const after = Array.from({ length: 5000 }, (_, i) => `line ${i}`).join(
+        '\n',
+      );
+      const summary = fileChangeSummary('', after);
+      expect(summary.diff.length).toBeLessThanOrEqual(MAX_AUDIT_DIFF_LENGTH);
+      expect(summary.truncated).toBe(true);
+    });
   });
 
   it('lets a closed (REJECTED) batch be submitted again, on a new branch', async () => {

@@ -125,6 +125,44 @@ export function changeDescription(actorEmail: string, reason?: string) {
     .join('\n\n');
 }
 
+/** Longest diff, in characters, that a shadow-mode audit entry keeps. */
+export const MAX_AUDIT_DIFF_LENGTH = 4000;
+
+/**
+ * What a shadow-mode audit entry keeps of the file it would have written: a SHA-256 of each version and the changed
+ * lines (removed `-`, then added `+`, compared as multisets of lines: a list patcher moves no line), capped at
+ * {@link MAX_AUDIT_DIFF_LENGTH}. The audit log is append-only: the whole file twice per click would grow it fast.
+ */
+export function fileChangeSummary(before: string, after: string) {
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+  const lines = (text: string) => text.split('\n').filter(l => l !== '');
+  const remaining = new Map<string, number>();
+  for (const line of lines(before)) {
+    remaining.set(line, (remaining.get(line) ?? 0) + 1);
+  }
+  const added: string[] = [];
+  for (const line of lines(after)) {
+    const left = remaining.get(line) ?? 0;
+    if (left > 0) remaining.set(line, left - 1);
+    else added.push(line);
+  }
+  const removed = lines(before).filter(line => {
+    const left = remaining.get(line) ?? 0;
+    if (left === 0) return false;
+    remaining.set(line, left - 1);
+    return true;
+  });
+  const full = [...removed.map(l => `-${l}`), ...added.map(l => `+${l}`)].join(
+    '\n',
+  );
+  return {
+    beforeSha256: sha(before),
+    afterSha256: sha(after),
+    diff: full.slice(0, MAX_AUDIT_DIFF_LENGTH),
+    truncated: full.length > MAX_AUDIT_DIFF_LENGTH,
+  };
+}
+
 /**
  * `<branchPrefix>/<projectId>/<12 hex>`: the same batch on the same project and the same base file always gives the
  * same branch. The base file is part of the key so that the same batch can be submitted again once the file changed.
@@ -428,7 +466,9 @@ export function createChangeSubmitter(options: {
           ...(baseCommitSha ? { baseCommitSha } : {}),
           apisToEnable: diff.apisToEnable,
           apisToDisable: diff.apisToDisable,
-          ...(settings.shadowMode ? { before, after } : {}),
+          ...(settings.shadowMode
+            ? { fileChange: fileChangeSummary(before, after) }
+            : {}),
         },
         // The provider's error text never reaches shadowWrite's audit entry or the client.
         write: () =>
