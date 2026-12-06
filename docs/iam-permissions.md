@@ -20,5 +20,5 @@ Outside Google Cloud, the plugin acts through gcp-core with the credentials you 
 | System | Access | Why |
 |---|---|---|
 | Git provider (GitLab or GitHub), catalog repository | Read | Sync the catalog file |
-| Git provider, IaC repository | Create branches, commits and merge or pull requests; read pipeline status | Propose each change |
+| Git provider, IaC repository | Create branches, commits and merge or pull requests; read pipeline status. **Not** merge into or approve on the target branch | Propose each change; every request keeps its human review |
 | ITSM (Jira Data Center or Cloud, issues, webhook) | Create and update tickets | Record who, when, project, APIs, MR/PR link |
