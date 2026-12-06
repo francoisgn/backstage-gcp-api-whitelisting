@@ -10,6 +10,7 @@ import {
   PatchError,
 } from '@belayline/backstage-plugin-gcp-api-allowlist-node';
 import {
+  AuditEntry,
   GcpCoreError,
   safeErrorSummary,
 } from '@belayline/backstage-plugin-gcp-core-common';
@@ -23,6 +24,7 @@ import {
 import { createHash } from 'node:crypto';
 import type { ChangeRequest, Stores } from '../database/stores';
 import { UnprocessableError } from './errors';
+import type { ChangeLedger } from './ledger';
 import type { ProjectApiReader, UserScope } from '../projects/projectApis';
 
 export type ChangeStore = Pick<
@@ -61,6 +63,31 @@ export function sanitizeProviderError(
       ? 'UPSTREAM_UNAVAILABLE'
       : 'UPSTREAM_ERROR';
   return new GcpCoreError(code, 'the GitOps provider failed', { reason });
+}
+
+/** Without a ledger (tests of other modules): the writes run one after the other, with no transaction. */
+export function directLedger(
+  changes: Pick<ChangeStore, 'create' | 'update'>,
+  audit: Pick<AuditLog, 'append'>,
+): ChangeLedger {
+  return { transaction: fn => fn({ changes, audit }) };
+}
+
+/** An audit log that keeps the entries until `flush` writes them through the transaction's audit log. */
+function holdAudit() {
+  const entries: AuditEntry[] = [];
+  const audit = {
+    append: async (entry: AuditEntry) => {
+      entries.push(entry);
+    },
+  };
+  return {
+    ...(audit as unknown as AuditLog),
+    append: audit.append,
+    async flush(target: Pick<AuditLog, 'append'>) {
+      for (const entry of entries.splice(0)) await target.append(entry);
+    },
+  };
 }
 
 export interface ChangeSubmitterSettings {
@@ -119,9 +146,12 @@ export function createChangeSubmitter(options: {
   settings: ChangeSubmitterSettings;
   now?: () => Date;
   lock?: ChangeLock;
+  /** Row and audit writes in one transaction (the plugin passes the database ledger). */
+  ledger?: ChangeLedger;
 }) {
   const now = options.now ?? (() => new Date());
   const lock = options.lock ?? noLock;
+  const ledger = options.ledger ?? directLedger(options.changes, options.audit);
   const { settings } = options;
   const openChangeRequest = async (
     input: Parameters<GcpGitOpsProvider['openChangeRequest']>[0],
@@ -214,14 +244,16 @@ export function createChangeSubmitter(options: {
       reason: string,
       details: Record<string, unknown> = {},
     ): Promise<never> => {
-      await options.changes.create({ ...base, status: 'FAILED', now: now() });
-      await options.audit.append({
-        actor: user.email,
-        action: `${ACTION}.failed`,
-        target: projectId,
-        reason: batch.reason,
-        dryRun: settings.shadowMode,
-        details: { reason, ...details },
+      await ledger.transaction(async tx => {
+        await tx.changes.create({ ...base, status: 'FAILED', now: now() });
+        await tx.audit.append({
+          actor: user.email,
+          action: `${ACTION}.failed`,
+          target: projectId,
+          reason: batch.reason,
+          dryRun: settings.shadowMode,
+          details: { reason, ...details },
+        });
       });
       throw error;
     };
@@ -312,6 +344,8 @@ export function createChangeSubmitter(options: {
       ...diff.apisToEnable.map(s => `+${s}`),
       ...diff.apisToDisable.map(s => `-${s}`),
     ].join(', ')})`;
+    // shadowWrite's audit entry is held back and written in the transaction of the row it describes.
+    const held = holdAudit();
     let written;
     try {
       written = await shadowWrite({
@@ -320,7 +354,7 @@ export function createChangeSubmitter(options: {
         action: `${ACTION}.open`,
         target: projectId,
         actor: user.email,
-        audit: options.audit,
+        audit: held,
         reason: batch.reason,
         details: {
           branch,
@@ -349,12 +383,15 @@ export function createChangeSubmitter(options: {
           }),
       });
     } catch (error) {
-      const failed = await options.changes.create({
-        ...base,
-        status: 'FAILED',
-        now: now(),
+      await ledger.transaction(async tx => {
+        const failed = await tx.changes.create({
+          ...base,
+          status: 'FAILED',
+          now: now(),
+        });
+        await tx.changes.update(failed.id, { branch, now: now() });
+        await held.flush(tx.audit);
       });
-      await options.changes.update(failed.id, { branch, now: now() });
       throw error;
     }
 
@@ -362,45 +399,74 @@ export function createChangeSubmitter(options: {
       // Shadow mode (ours, gcp-core's or the provider's) or nothing to change: recorded, never pending.
       const shadow =
         !written.executed || written.result.status === 'shadow_skip';
-      const row = await options.changes.create({
-        ...base,
-        status: 'REJECTED',
-        shadow,
-        now: now(),
-      });
       const decisionReason = shadow ? 'shadow_skip' : 'no_change';
-      await options.changes.update(row.id, {
-        branch,
-        decisionReason,
-        now: now(),
+      const row = await ledger.transaction(async tx => {
+        const created = await tx.changes.create({
+          ...base,
+          status: 'REJECTED',
+          shadow,
+          now: now(),
+        });
+        await tx.changes.update(created.id, {
+          branch,
+          decisionReason,
+          now: now(),
+        });
+        await held.flush(tx.audit);
+        return created;
       });
       return { request: { ...row, branch, decisionReason }, diff };
     }
 
     const mrUrl = written.result.changeRequest?.url;
     const mrId = written.result.changeRequest?.id;
-    const row = await options.changes.create({
-      ...base,
-      status: 'MR_OPEN',
-      now: now(),
-    });
+    let row: ChangeRequest;
+    try {
+      row = await ledger.transaction(async tx => {
+        const created = await tx.changes.create({
+          ...base,
+          status: 'MR_OPEN',
+          now: now(),
+        });
+        await tx.changes.update(created.id, {
+          branch,
+          mrId,
+          mrUrl,
+          now: now(),
+        });
+        await held.flush(tx.audit);
+        return created;
+      });
+    } catch {
+      // The write succeeded: never report it as failed. The merge request is open; only its record is missing.
+      options.logger.error(
+        `gcp-api-allowlist: a merge request was opened on ${projectId} but its request row could not be recorded`,
+      );
+      throw new GcpCoreError(
+        'INTERNAL',
+        'the merge request is open but its record could not be saved',
+        { reason: 'not-recorded', ...(mrUrl ? { mrUrl } : {}) },
+      );
+    }
     let ticket: { itsmTicketKey?: string; itsmTicketUrl?: string } = {};
     if (settings.recordInItsm) {
-      ticket = await recordInItsm(user, projectId, summary, diff, mrUrl);
+      ticket = await recordInItsm(
+        user,
+        projectId,
+        row.id,
+        summary,
+        diff,
+        mrUrl,
+      );
     }
-    await options.changes.update(row.id, {
-      branch,
-      mrId,
-      mrUrl,
-      ...ticket,
-      now: now(),
-    });
     return { request: { ...row, branch, mrId, mrUrl, ...ticket }, diff };
   }
 
+  /** After the MR row: the ticket fields, or the warning audit entry, each in one transaction. */
   async function recordInItsm(
     user: UserScope,
     projectId: string,
+    requestId: string,
     summary: string,
     diff: ToggleBatchDiff,
     mrUrl: string | undefined,
@@ -424,22 +490,30 @@ export function createChangeSubmitter(options: {
     }
     if (result.status === 'failed') {
       // The error text of a tracker may hold a URL or a token: it is not copied.
-      await options.audit.append({
-        actor: user.email,
-        action: `${ACTION}.itsm_failed`,
-        target: projectId,
-        dryRun: false,
-        details: { itsm: options.itsm.id, mrUrl },
-      });
+      await ledger.transaction(tx =>
+        tx.audit.append({
+          actor: user.email,
+          action: `${ACTION}.itsm_failed`,
+          target: projectId,
+          dryRun: false,
+          details: { itsm: options.itsm.id, mrUrl, requestId },
+        }),
+      );
       options.logger.warn(
         `ITSM record failed for a change on ${projectId}; the merge request stays open`,
       );
       return {};
     }
-    return {
+    const ticket = {
       ...(result.ticketKey ? { itsmTicketKey: result.ticketKey } : {}),
       ...(result.ticketUrl ? { itsmTicketUrl: result.ticketUrl } : {}),
     };
+    if (Object.keys(ticket).length > 0) {
+      await ledger.transaction(tx =>
+        tx.changes.update(requestId, { ...ticket, now: now() }),
+      );
+    }
+    return ticket;
   }
 
   return { submit };

@@ -8,10 +8,14 @@ import {
   GcpGitOpsProvider,
   GcpItsmHook,
 } from '@belayline/backstage-plugin-gcp-core-node';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import {
+  AuditEntry,
+  GcpCoreError,
+} from '@belayline/backstage-plugin-gcp-core-common';
 import { createBuiltInPatcher } from '@belayline/backstage-plugin-gcp-api-allowlist-node';
 import { testCatalog } from '../database/testFixtures';
 import { createProjectApiReader } from '../projects/projectApis';
+import { createMemoryLedger } from './ledger';
 import { createMemoryChangeStore } from './memoryChanges';
 import { UnprocessableError } from './errors';
 import {
@@ -35,10 +39,21 @@ function setup(
     itsm?: GcpItsmHook;
     environment?: string | null;
     lock?: ChangeLock;
+    /** The audit append of this action fails (inside the ledger transaction). */
+    failAuditOn?: string;
   } = {},
 ) {
   const changes = createMemoryChangeStore();
-  const audit = createInMemoryAuditLog({ now: () => NOW });
+  const memoryAudit = createInMemoryAuditLog({ now: () => NOW });
+  const audit = Object.assign(Object.create(memoryAudit), {
+    entries: memoryAudit.entries,
+    append: async (entry: AuditEntry) => {
+      if (entry.action === options.failAuditOn) {
+        throw new Error('audit table unavailable');
+      }
+      return memoryAudit.append(entry);
+    },
+  }) as typeof memoryAudit;
   const gitops =
     options.gitops ??
     createSimulatedGitOpsProvider({ files: { [REPO]: { [FILE]: TFVARS } } });
@@ -86,6 +101,7 @@ function setup(
       recordInItsm: true,
     },
     now: () => NOW,
+    ledger: createMemoryLedger(changes, audit),
     ...(options.lock ? { lock: options.lock } : {}),
   });
   return { submitter, changes, audit, gitops, itsm };
@@ -362,5 +378,58 @@ describe('createChangeSubmitter', () => {
     ) as PromiseRejectedResult;
     expect(rejected.reason).toMatchObject({ code: 'CONFLICT' });
     expect(changes.rows.map(r => r.status)).toEqual(['MR_OPEN']);
+  });
+
+  describe('the request row and its audit entry commit together', () => {
+    it('leaves no FAILED row when the audit entry of the failure cannot be written', async () => {
+      const gitops = createSimulatedGitOpsProvider({
+        files: { [REPO]: { [FILE]: 'activate_apis = "not a list"\n' } },
+      });
+      const { submitter, changes } = setup({
+        gitops,
+        failAuditOn: 'gcp-api-allowlist.change.failed',
+      });
+      await expect(
+        submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
+      ).rejects.toThrow('audit table unavailable');
+      expect(changes.rows).toEqual([]);
+    });
+
+    it('leaves no MR_OPEN row without its audit entry, and says that the merge request is open', async () => {
+      const { submitter, changes, audit, gitops } = setup({
+        failAuditOn: 'gcp-api-allowlist.change.open',
+      });
+      await expect(
+        submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
+      ).rejects.toMatchObject({
+        code: 'INTERNAL',
+        details: {
+          reason: 'not-recorded',
+          mrUrl: expect.stringMatching(/^https:/),
+        },
+      });
+      expect(
+        (gitops as ReturnType<typeof createSimulatedGitOpsProvider>).requests,
+      ).toHaveLength(1);
+      expect(changes.rows).toEqual([]);
+      expect(audit.entries).toEqual([]);
+    });
+
+    it('writes the MR_OPEN row with its branch and link and the open audit entry in one step', async () => {
+      const { submitter, changes, audit } = setup();
+      const result = await submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
+        mayToggle: true,
+      });
+      expect(changes.rows).toEqual([
+        expect.objectContaining({
+          status: 'MR_OPEN',
+          branch: result.request.branch,
+          mrUrl: result.request.mrUrl,
+        }),
+      ]);
+      expect(audit.entries.map(e => e.action)).toEqual([
+        'gcp-api-allowlist.change.open',
+      ]);
+    });
   });
 });

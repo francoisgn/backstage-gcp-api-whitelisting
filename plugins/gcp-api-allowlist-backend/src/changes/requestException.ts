@@ -6,7 +6,8 @@ import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
 import type { AuditLog } from '@belayline/backstage-plugin-gcp-core-node';
 import type { ChangeRequest } from '../database/stores';
 import type { ProjectApiReader, UserScope } from '../projects/projectApis';
-import type { ChangeLock, ChangeStore } from './submitChanges';
+import type { ChangeLedger } from './ledger';
+import { ChangeLock, ChangeStore, directLedger } from './submitChanges';
 
 /**
  * "Request exception" for a `restricted` API (spec §4.2 item 2, §6.2 `POST /projects/:projectId/exceptions`): records
@@ -21,8 +22,11 @@ export function createExceptionRequester(options: {
   now?: () => Date;
   /** The per-project lock of the change submitter: the duplicate check and the insert are atomic. */
   lock?: ChangeLock;
+  /** The row and its audit entry in one transaction (the plugin passes the database ledger). */
+  ledger?: ChangeLedger;
 }) {
   const now = options.now ?? (() => new Date());
+  const ledger = options.ledger ?? directLedger(options.changes, options.audit);
 
   async function request(
     user: UserScope,
@@ -88,24 +92,27 @@ export function createExceptionRequester(options: {
       });
     }
 
-    const created = await options.changes.create({
-      projectId,
-      environment: live.project.environment,
-      actorEmail: user.email,
-      kind: 'EXCEPTION',
-      apisToEnable: [row.service],
-      apisToDisable: [],
-      justification: body.justification,
-      status: 'PENDING_APPROVAL',
-      now: now(),
-    });
-    // The justification goes to the request row only; the audit keeps its id, not the text.
-    await options.audit.append({
-      actor: user.email,
-      action: `${GCP_API_ALLOWLIST_PLUGIN_ID}.exception.request`,
-      target: projectId,
-      dryRun: false,
-      details: { requestId: created.id, service: row.service },
+    const created = await ledger.transaction(async tx => {
+      const inserted = await tx.changes.create({
+        projectId,
+        environment: live.project.environment,
+        actorEmail: user.email,
+        kind: 'EXCEPTION',
+        apisToEnable: [row.service],
+        apisToDisable: [],
+        justification: body.justification,
+        status: 'PENDING_APPROVAL',
+        now: now(),
+      });
+      // The justification goes to the request row only; the audit keeps its id, not the text.
+      await tx.audit.append({
+        actor: user.email,
+        action: `${GCP_API_ALLOWLIST_PLUGIN_ID}.exception.request`,
+        target: projectId,
+        dryRun: false,
+        details: { requestId: inserted.id, service: row.service },
+      });
+      return inserted;
     });
     return { request: created };
   }

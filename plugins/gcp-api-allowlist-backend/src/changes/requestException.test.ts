@@ -3,8 +3,10 @@ import {
   createSimulatedProjectAccessResolver,
   createSimulatedServiceUsageClient,
 } from '@belayline/backstage-plugin-gcp-core-node';
+import type { AuditEntry } from '@belayline/backstage-plugin-gcp-core-common';
 import { testCatalog } from '../database/testFixtures';
 import { createProjectApiReader } from '../projects/projectApis';
+import { createMemoryLedger } from './ledger';
 import { createMemoryChangeStore } from './memoryChanges';
 import { createExceptionRequester } from './requestException';
 
@@ -12,9 +14,16 @@ const PROJECT_A = 'proj-a';
 const USER = { email: 'dev@example.com', userGroups: ['team-a@example.com'] };
 const NOW = new Date('2026-12-06T10:00:00Z');
 
-function setup(level: 'configure' | 'read' = 'configure') {
+function setup(level: 'configure' | 'read' = 'configure', failAudit = false) {
   const changes = createMemoryChangeStore();
-  const audit = createInMemoryAuditLog({ now: () => NOW });
+  const memoryAudit = createInMemoryAuditLog({ now: () => NOW });
+  const audit = Object.assign(Object.create(memoryAudit), {
+    entries: memoryAudit.entries,
+    append: async (entry: AuditEntry) => {
+      if (failAudit) throw new Error('audit table unavailable');
+      return memoryAudit.append(entry);
+    },
+  }) as typeof memoryAudit;
   const reader = createProjectApiReader({
     projects: createSimulatedProjectAccessResolver({
       everyoneReads: false,
@@ -42,6 +51,7 @@ function setup(level: 'configure' | 'read' = 'configure') {
     changes,
     audit,
     now: () => NOW,
+    ledger: createMemoryLedger(changes, audit),
   });
   return { changes, audit, requester, reader };
 }
@@ -149,5 +159,18 @@ describe('createExceptionRequester', () => {
       ),
     ).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'busy' } });
     expect(changes.rows).toHaveLength(0);
+  });
+
+  it('leaves no PENDING_APPROVAL row when its audit entry cannot be written', async () => {
+    const { requester, changes } = setup('configure', true);
+    await expect(
+      requester.request(
+        USER,
+        PROJECT_A,
+        { service: 'restricted.googleapis.com', justification: 'why' },
+        { mayToggle: true },
+      ),
+    ).rejects.toThrow('audit table unavailable');
+    expect(changes.rows).toEqual([]);
   });
 });

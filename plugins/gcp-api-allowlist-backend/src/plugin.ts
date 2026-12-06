@@ -36,6 +36,7 @@ import {
   repositoryFromUrl,
 } from './catalog/sources';
 import { createHistoryTracker } from './changes/history';
+import { createDatabaseLedger } from './changes/ledger';
 import { createExceptionRequester } from './changes/requestException';
 import { ChangeLock, createChangeSubmitter } from './changes/submitChanges';
 import { readAllowlistConfig } from './config';
@@ -255,6 +256,8 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             `${GCP_API_ALLOWLIST_PLUGIN_ID}:changes:${projectId}`,
             fn,
           );
+        // Request rows and their audit entries commit together.
+        const ledger = createDatabaseLedger(knex, AUDIT_LOG_TABLE);
         const targetRepoUrl = settings.gitops.targetRepoUrl;
         if (settings.gitops.autoMergeAllowedTier) {
           // gcp-core's GitOpsChangeRequestInput has no auto-merge option at the pinned commit (docs/DECISIONS.md, the
@@ -273,6 +276,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               logger,
               patcher,
               lock,
+              ledger,
               settings: {
                 repository: repositoryFromUrl(targetRepoUrl),
                 targetBranch: settings.gitops.targetBranch,
@@ -306,6 +310,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               changes: stores.changes,
               audit,
               lock,
+              ledger,
             }),
             history: createHistoryTracker({
               changes: stores.changes,
