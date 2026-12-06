@@ -329,7 +329,7 @@ describe('createChangeSubmitter', () => {
         return sim.openChangeRequest(input);
       },
     };
-    const { submitter } = setup({ gitops: orphan });
+    const { submitter, audit } = setup({ gitops: orphan });
 
     const result = await submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
       mayToggle: true,
@@ -338,6 +338,11 @@ describe('createChangeSubmitter', () => {
     expect(result.request.status).toBe('MR_OPEN');
     expect(tried).toEqual([tried[0], `${tried[0]}-2`]);
     expect(result.request.branch).toBe(`${tried[0]}-2`);
+    // The audit entry names the branch the request was opened on, not the first one tried.
+    expect(
+      audit.entries.find(e => e.action === 'gcp-api-allowlist.change.open')
+        ?.details,
+    ).toMatchObject({ branch: `${tried[0]}-2` });
   });
 
   it('answers 409 branch-exists after a bounded number of taken branches, and records FAILED', async () => {
@@ -351,7 +356,7 @@ describe('createChangeSubmitter', () => {
         throw new GcpCoreError('CONFLICT', `Branch ${input.branch} exists`);
       },
     };
-    const { submitter, changes } = setup({ gitops: taken });
+    const { submitter, changes, audit } = setup({ gitops: taken });
 
     await expect(
       submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: true }),
@@ -361,6 +366,13 @@ describe('createChangeSubmitter', () => {
     });
     expect(tried).toHaveLength(MAX_BRANCH_ATTEMPTS);
     expect(changes.rows.map(r => r.status)).toEqual(['FAILED']);
+    // Row and audit entry agree on the last branch tried.
+    expect(changes.rows[0].branch).toBe(tried[tried.length - 1]);
+    expect(
+      audit.entries
+        .filter(e => e.details?.branch !== undefined)
+        .map(e => e.details?.branch),
+    ).toEqual([tried[tried.length - 1]]);
   });
 
   it('marks the request FAILED and opens no ticket when the git provider fails', async () => {

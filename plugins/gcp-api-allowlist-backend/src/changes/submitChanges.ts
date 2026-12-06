@@ -80,7 +80,11 @@ export function directLedger(
   return { transaction: fn => fn({ changes, audit }) };
 }
 
-/** An audit log that keeps the entries until `flush` writes them through the transaction's audit log. */
+/**
+ * An audit log that keeps the entries until `flush` writes them through the transaction's audit log. `flush` takes
+ * the branch the write ended on: shadowWrite's details are built before the write, and a retry moves to another
+ * branch.
+ */
 function holdAudit() {
   const entries: AuditEntry[] = [];
   const audit = {
@@ -91,8 +95,14 @@ function holdAudit() {
   return {
     ...(audit as unknown as AuditLog),
     append: audit.append,
-    async flush(target: Pick<AuditLog, 'append'>) {
-      for (const entry of entries.splice(0)) await target.append(entry);
+    async flush(target: Pick<AuditLog, 'append'>, branch: string) {
+      for (const entry of entries.splice(0)) {
+        await target.append(
+          entry.details && 'branch' in entry.details
+            ? { ...entry, details: { ...entry.details, branch } }
+            : entry,
+        );
+      }
     },
   };
 }
@@ -538,7 +548,7 @@ export function createChangeSubmitter(options: {
           now: now(),
         });
         await tx.changes.update(failed.id, { branch, now: now() });
-        await held.flush(tx.audit);
+        await held.flush(tx.audit, branch);
       });
       throw error;
     }
@@ -560,7 +570,7 @@ export function createChangeSubmitter(options: {
           decisionReason,
           now: now(),
         });
-        await held.flush(tx.audit);
+        await held.flush(tx.audit, branch);
         return created;
       });
       return { request: { ...row, branch, decisionReason }, diff };
@@ -582,7 +592,7 @@ export function createChangeSubmitter(options: {
           mrUrl,
           now: now(),
         });
-        await held.flush(tx.audit);
+        await held.flush(tx.audit, branch);
         return created;
       });
     } catch {
