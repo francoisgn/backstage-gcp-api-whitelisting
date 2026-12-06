@@ -228,4 +228,33 @@ describe('mergeProjectApis', () => {
     });
     expect(row(rows, 'devonly.googleapis.com').pendingStatus).toBeUndefined();
   });
+
+  it('offers no action for a tier it does not know, never a switch', () => {
+    const known = testCatalog([
+      { service: 'new.googleapis.com', tier: 'allowed' },
+    ]);
+    // A catalog loaded by a newer version, or a corrupted cache: the tier is not one this engine knows.
+    const future = {
+      ...known,
+      entries: known.entries.map(e => ({
+        ...e,
+        tier: 'experimental' as never,
+      })),
+    };
+    for (const enabled of [[], ['new.googleapis.com']]) {
+      const [merged] = mergeProjectApis({
+        enabledServices: enabled,
+        catalog: future,
+        environment: 'dev',
+        exceptions: [],
+        pending: [],
+        now: new Date('2026-12-06T10:00:00Z'),
+        canToggle: true,
+      });
+      expect(merged).toMatchObject({
+        action: 'none',
+        reason: 'unknown-tier',
+      });
+    }
+  });
 });

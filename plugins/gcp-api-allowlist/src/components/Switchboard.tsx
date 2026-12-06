@@ -27,6 +27,8 @@ const REASON_TEXT: Record<ApiActionReason, string> = {
   locked:
     'This API is part of the platform baseline: it is always enabled and cannot be disabled here.',
   uncataloged: 'This API is not in the catalog.',
+  'unknown-tier':
+    'The catalog gives this API a tier this version does not know: no change is offered.',
 };
 
 /** One line per warning of the batch engine, as the row and the review dialog show it. */

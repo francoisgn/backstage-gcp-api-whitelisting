@@ -19,6 +19,7 @@ const REFUSAL_TEXT: Record<BatchRefusalReason, string> = {
   forbidden: 'forbidden by the catalog',
   locked: 'locked by the platform baseline',
   uncataloged: 'not in the catalog',
+  'unknown-tier': 'unknown tier',
   'unknown-service': 'unknown API',
   conflicting: 'staged both on and off',
 };

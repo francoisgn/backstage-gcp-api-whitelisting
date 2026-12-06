@@ -51,7 +51,9 @@ export type ApiActionReason =
   | 'restricted'
   | 'forbidden'
   | 'locked'
-  | 'uncataloged';
+  | 'uncataloged'
+  /** A tier this version does not know (a newer catalog, a corrupted cache): nothing is offered. */
+  | 'unknown-tier';
 
 /** One row of the switchboard. @public */
 export interface MergedApiRow {
@@ -103,6 +105,10 @@ function decide(
   if (entry.tier === 'forbidden')
     return { action: 'none', reason: 'forbidden' };
   if (entry.tier === 'locked') return { action: 'none', reason: 'locked' };
+  // No permissive default: only the two self-service tiers may offer an action.
+  if (entry.tier !== 'allowed' && entry.tier !== 'restricted') {
+    return { action: 'none', reason: 'unknown-tier' };
+  }
   if (entry.tier === 'restricted' && enabled) {
     return { action: 'none', reason: 'restricted' };
   }
