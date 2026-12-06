@@ -1,0 +1,202 @@
+import type { ApiTier, CatalogEntry, CostImpact } from '../contracts/catalog';
+import type { LoadedCatalog } from './catalog';
+import {
+  ApiException,
+  classifyDrift,
+  DriftKind,
+  isExceptionActive,
+} from './drift';
+
+/**
+ * A change already submitted (merge request open or pipeline running) and not yet seen in the live state.
+ *
+ * @public
+ */
+export interface PendingChange {
+  service: string;
+  action: 'enable' | 'disable';
+}
+
+/** @public */
+export type ApiState =
+  | 'ENABLED'
+  | 'DISABLED'
+  | 'PENDING_ENABLE'
+  | 'PENDING_DISABLE';
+
+/**
+ * What the switchboard may offer (spec §4.2): a switch, a "Request exception" button, or nothing.
+ *
+ * @public
+ */
+export type ApiAction = 'toggle' | 'request-exception' | 'none';
+
+/**
+ * Why no action is offered.
+ *
+ * @public
+ */
+export type ApiActionReason =
+  | 'read-only'
+  | 'pending'
+  | 'environment-not-allowed'
+  | 'restricted'
+  | 'forbidden'
+  | 'locked'
+  | 'uncataloged';
+
+/** One row of the switchboard. @public */
+export interface MergedApiRow {
+  service: string;
+  displayName: string;
+  category: string;
+  tier: ApiTier | 'uncataloged';
+  state: ApiState;
+  action: ApiAction;
+  reason?: ApiActionReason;
+  drift?: DriftKind;
+  exception?: { expiresAt?: string };
+  hint?: 'locked-disabled';
+  description?: string;
+  costImpact?: CostImpact;
+  dependencies: string[];
+  docsUrl?: string;
+  approvalGuidance?: string;
+}
+
+/** @public */
+export interface MergeProjectApisInput {
+  enabledServices: readonly string[];
+  catalog?: LoadedCatalog;
+  /** The project environment from gcp-core, compared exactly to the catalog `environments`. */
+  environment?: string;
+  exceptions: readonly ApiException[];
+  pending: readonly PendingChange[];
+  now: Date;
+  /** The user may submit changes on this project (gcp-core `configure` or higher, permission
+   * `gcp.apiallowlist.project.toggle`). */
+  canToggle: boolean;
+  ignoreServices?: readonly string[];
+}
+
+// Locale-independent order (the same on every server), unlike localeCompare.
+function compareCodeUnits(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+function decide(
+  entry: CatalogEntry,
+  enabled: boolean,
+  input: MergeProjectApisInput,
+): { action: ApiAction; reason?: ApiActionReason } {
+  if (entry.tier === 'forbidden')
+    return { action: 'none', reason: 'forbidden' };
+  if (entry.tier === 'locked') return { action: 'none', reason: 'locked' };
+  if (entry.tier === 'restricted' && enabled) {
+    return { action: 'none', reason: 'restricted' };
+  }
+  if (!input.canToggle) return { action: 'none', reason: 'read-only' };
+  const environmentAllowed =
+    entry.environments === undefined ||
+    (input.environment !== undefined &&
+      entry.environments.includes(input.environment));
+  if (!enabled && !environmentAllowed) {
+    return { action: 'none', reason: 'environment-not-allowed' };
+  }
+  return {
+    action: entry.tier === 'restricted' ? 'request-exception' : 'toggle',
+  };
+}
+
+/**
+ * Merges the live enabled APIs of one project with the catalog, the active exceptions and the pending changes
+ * (spec §6.2, `GET /projects/:projectId/apis`): one row per catalog entry, then one per enabled API absent from the
+ * catalog. Cataloged rows are sorted by category then service, uncataloged rows by service. Pure.
+ *
+ * @public
+ */
+export function mergeProjectApis(input: MergeProjectApisInput): MergedApiRow[] {
+  const enabled = new Set(input.enabledServices.map(s => s.toLowerCase()));
+  const pending = new Map(
+    input.pending.map(p => [p.service.toLowerCase(), p.action]),
+  );
+  const exceptions = new Map(
+    input.exceptions
+      .filter(e => isExceptionActive(e, input.now))
+      .map(e => [e.service.toLowerCase(), e]),
+  );
+  const drift = new Map(
+    classifyDrift(input).map(f => [f.service.toLowerCase(), f.kind]),
+  );
+
+  const state = (key: string): ApiState => {
+    const p = pending.get(key);
+    if (p === 'enable') return 'PENDING_ENABLE';
+    if (p === 'disable') return 'PENDING_DISABLE';
+    return enabled.has(key) ? 'ENABLED' : 'DISABLED';
+  };
+
+  const entries = [...(input.catalog?.entries ?? [])].sort(
+    (a, b) =>
+      compareCodeUnits(a.category, b.category) ||
+      compareCodeUnits(a.service, b.service),
+  );
+  const cataloged = new Set(entries.map(e => e.service.toLowerCase()));
+
+  const rows: MergedApiRow[] = entries.map(entry => {
+    const key = entry.service.toLowerCase();
+    const isEnabled = enabled.has(key);
+    const decision = pending.has(key)
+      ? { action: 'none' as const, reason: 'pending' as const }
+      : decide(entry, isEnabled, input);
+    const exception = exceptions.get(key);
+    return {
+      service: entry.service,
+      displayName: entry.displayName,
+      category: entry.category,
+      tier: entry.tier,
+      state: state(key),
+      ...decision,
+      ...(drift.has(key) ? { drift: drift.get(key) } : {}),
+      ...(exception && entry.tier === 'restricted'
+        ? {
+            exception: exception.expiresAt
+              ? { expiresAt: exception.expiresAt }
+              : {},
+          }
+        : {}),
+      ...(entry.tier === 'locked' && !isEnabled
+        ? { hint: 'locked-disabled' as const }
+        : {}),
+      ...(entry.description !== undefined
+        ? { description: entry.description }
+        : {}),
+      ...(entry.costImpact ? { costImpact: entry.costImpact } : {}),
+      dependencies: entry.dependencies ?? [],
+      ...(entry.docsUrl ? { docsUrl: entry.docsUrl } : {}),
+      ...(entry.approvalGuidance
+        ? { approvalGuidance: entry.approvalGuidance }
+        : {}),
+    };
+  });
+
+  const uncataloged = [...new Set(input.enabledServices)]
+    .filter(s => !cataloged.has(s.toLowerCase()))
+    .sort();
+  for (const service of uncataloged) {
+    const key = service.toLowerCase();
+    rows.push({
+      service,
+      displayName: service,
+      category: '',
+      tier: 'uncataloged',
+      state: state(key),
+      action: 'none',
+      reason: 'uncataloged',
+      ...(drift.has(key) ? { drift: drift.get(key) } : {}),
+      dependencies: [],
+    });
+  }
+  return rows;
+}
