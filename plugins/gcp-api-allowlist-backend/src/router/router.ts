@@ -66,10 +66,26 @@ export function createApiRouter(options: {
   shadowMode: boolean;
   catalog: () => CatalogSnapshot;
   syncCatalog: () => Promise<JobResult>;
+  /** Reloads the catalog when another replica changed it (catalogSync.refresh). */
+  refreshCatalog?: () => Promise<void>;
   logger: LoggerService;
 }) {
   const router = express.Router();
   router.use(express.json({ limit: '64kb' }));
+  router.use((_req, _res, next) => {
+    if (!options.refreshCatalog) {
+      next();
+      return;
+    }
+    options.refreshCatalog().then(
+      () => next(),
+      // A failed check keeps the catalog in memory: serving stays possible, the next request checks again.
+      () => {
+        options.logger.warn('gcp-api-allowlist: catalog version check failed');
+        next();
+      },
+    );
+  });
 
   async function allowed(req: Request, permission: BasicPermission) {
     const credentials = await options.httpAuth.credentials(req, {

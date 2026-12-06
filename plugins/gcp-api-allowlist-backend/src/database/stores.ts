@@ -162,6 +162,23 @@ export function createStores(knex: Knex) {
       };
     },
 
+    /** What identifies the shared state: another instance reloads when it differs (one primary-key read). */
+    async version(): Promise<{
+      commitSha?: string;
+      syncedAt?: Date;
+      attemptAt?: Date;
+    }> {
+      const state = await knex('api_catalog_state')
+        .select('commit_sha', 'synced_at', 'attempt_at')
+        .where({ id: 1 })
+        .first();
+      return {
+        ...(state?.commit_sha ? { commitSha: state.commit_sha } : {}),
+        ...(state?.synced_at ? { syncedAt: new Date(state.synced_at) } : {}),
+        ...(state?.attempt_at ? { attemptAt: new Date(state.attempt_at) } : {}),
+      };
+    },
+
     async recordAttempt(attempt: CatalogAttempt) {
       const values = {
         attempt_at: attempt.at,

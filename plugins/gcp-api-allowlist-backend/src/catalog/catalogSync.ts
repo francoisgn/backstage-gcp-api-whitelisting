@@ -37,21 +37,44 @@ export function createCatalogSync(options: {
     return attempt;
   }
 
+  /** Loads the persisted last known good catalog and the last attempt (after a restart, or from another replica). */
+  async function restore() {
+    const saved = await options.store.loadActive();
+    const lastAttempt = await options.store.lastAttempt();
+    if (saved) {
+      snapshot = {
+        catalog: saved.catalog,
+        ...(saved.commitSha ? { commitSha: saved.commitSha } : {}),
+        syncedAt: saved.syncedAt,
+      };
+    }
+    snapshot = lastAttempt
+      ? { ...snapshot, lastAttempt }
+      : { ...snapshot, lastAttempt: undefined };
+  }
+
+  const sameTime = (a?: Date, b?: Date) => a?.getTime() === b?.getTime();
+
   return {
     current: (): CatalogSnapshot => snapshot,
 
-    /** Loads the persisted last known good catalog (after a restart). */
-    async restore() {
-      const saved = await options.store.loadActive();
-      const lastAttempt = await options.store.lastAttempt();
-      if (saved) {
-        snapshot = {
-          catalog: saved.catalog,
-          ...(saved.commitSha ? { commitSha: saved.commitSha } : {}),
-          syncedAt: saved.syncedAt,
-          ...(lastAttempt ? { lastAttempt } : {}),
-        };
+    restore,
+
+    /**
+     * The sync job runs on one replica (global scheduled task, advisory lock): every other replica calls this before
+     * serving a request and reloads the catalog when the shared state changed, so that a tier change applies
+     * everywhere at once. One primary-key read when nothing changed.
+     */
+    async refresh() {
+      const version = await options.store.version();
+      if (
+        version.commitSha === snapshot.commitSha &&
+        sameTime(version.syncedAt, snapshot.syncedAt) &&
+        sameTime(version.attemptAt, snapshot.lastAttempt?.at)
+      ) {
+        return;
       }
+      await restore();
     },
 
     async syncOnce(): Promise<CatalogAttempt> {

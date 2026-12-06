@@ -51,6 +51,14 @@ describeWithPostgres('database (PostgreSQL 16)', () => {
     expect((await stores.catalog.lastAttempt())?.issues).toHaveLength(1);
   });
 
+  it('reads the active version (commit, sync time, last attempt) in one cheap query', async () => {
+    expect(await stores.catalog.version()).toEqual({
+      commitSha: 'abc123',
+      syncedAt: now,
+      attemptAt: now,
+    });
+  });
+
   it('replaces the cached entries on the next save', async () => {
     const smaller = testCatalog(1);
     await stores.catalog.saveActive(smaller, 'abc124', now);

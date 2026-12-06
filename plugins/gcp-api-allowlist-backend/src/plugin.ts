@@ -238,6 +238,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             shadowMode,
             catalog: () => catalogSync.current(),
             syncCatalog,
+            refreshCatalog: () => catalogSync.refresh(),
             logger,
           }),
         );

@@ -111,5 +111,68 @@ describeWithPostgres(
         await drop();
       }
     });
+
+    it('serves on a second instance the catalog a first instance synced, on the same database', async () => {
+      const { knex, drop } = await createTestDatabase();
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allowlist-'));
+      const catalogFile = path.join(dir, 'catalog.yaml');
+      fs.writeFileSync(catalogFile, TEST_CATALOG_YAML);
+      const start = () =>
+        startTestBackend({
+          features: [
+            gcpApiAllowlistPlugin,
+            mockServices.database.factory({ knex }),
+            mockServices.permissions.factory({ result: AuthorizeResult.ALLOW }),
+            mockServices.httpAuth.factory({
+              defaultCredentials: mockCredentials.user('user:default/dev'),
+            }),
+            catalogServiceMock.factory({
+              entities: [
+                {
+                  apiVersion: 'backstage.io/v1alpha1',
+                  kind: 'User',
+                  metadata: { name: 'dev', namespace: 'default' },
+                  spec: { profile: { email: 'dev@example.com' }, memberOf: [] },
+                },
+              ],
+            }),
+            mockServices.rootConfig.factory({
+              data: {
+                gcpApiAllowlist: {
+                  simulated: true,
+                  catalog: { source: 'local', filePath: catalogFile },
+                },
+              },
+            }),
+          ],
+        });
+      try {
+        const a = await start();
+        const b = await start();
+        const tierOnB = async () =>
+          (
+            await request(b.server).get('/api/gcp-api-allowlist/v1/catalog')
+          ).body.catalog?.entries.find(
+            (e: any) => e.service === 'allowed.googleapis.com',
+          )?.tier;
+
+        await request(a.server).post(
+          '/api/gcp-api-allowlist/v1/super/catalog/sync',
+        );
+        expect(await tierOnB()).toBe('allowed');
+
+        fs.writeFileSync(
+          catalogFile,
+          TEST_CATALOG_YAML.replace('tier: allowed', 'tier: forbidden'),
+        );
+        await request(a.server).post(
+          '/api/gcp-api-allowlist/v1/super/catalog/sync',
+        );
+        expect(await tierOnB()).toBe('forbidden');
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+        await drop();
+      }
+    });
   },
 );

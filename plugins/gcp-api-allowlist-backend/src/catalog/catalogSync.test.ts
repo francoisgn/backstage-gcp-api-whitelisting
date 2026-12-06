@@ -2,11 +2,20 @@ import { mockServices } from '@backstage/backend-test-utils';
 import { TEST_CATALOG_YAML } from '../database/testFixtures';
 import { createCatalogSync, CatalogSource, CatalogStore } from './catalogSync';
 
-function memoryStore(): CatalogStore & { saved: number } {
+function memoryStore(): CatalogStore & { saved: number; versionReads: number } {
   let active: Awaited<ReturnType<CatalogStore['loadActive']>>;
   let attempt: any;
   return {
     saved: 0,
+    versionReads: 0,
+    async version() {
+      this.versionReads += 1;
+      return {
+        ...(active?.commitSha ? { commitSha: active.commitSha } : {}),
+        ...(active ? { syncedAt: active.syncedAt } : {}),
+        ...(attempt ? { attemptAt: attempt.at } : {}),
+      };
+    },
     async saveActive(catalog, commitSha, now) {
       this.saved += 1;
       active = { catalog, syncedAt: now, ...(commitSha ? { commitSha } : {}) };
@@ -131,5 +140,60 @@ describe('catalog sync', () => {
     await sync.syncOnce();
 
     expect(store.saved).toBe(1);
+  });
+
+  it('reloads, on refresh, a catalog another instance activated in the shared store', async () => {
+    const store = memoryStore();
+    const forbiddenNow = TEST_CATALOG_YAML.replace(
+      'tier: allowed',
+      'tier: forbidden',
+    );
+    let clock = new Date('2026-12-06T10:00:00Z');
+    const a = createCatalogSync({
+      source: source([TEST_CATALOG_YAML, forbiddenNow]),
+      store,
+      logger: mockServices.logger.mock(),
+      now: () => clock,
+    });
+    const b = createCatalogSync({
+      source: source([new Error('b never syncs')]),
+      store,
+      logger: mockServices.logger.mock(),
+    });
+    await a.syncOnce();
+    await b.restore();
+    expect(
+      b
+        .current()
+        .catalog?.entries.find(e => e.service === 'allowed.googleapis.com')
+        ?.tier,
+    ).toBe('allowed');
+
+    clock = new Date('2026-12-06T10:30:00Z');
+    await a.syncOnce();
+    await b.refresh();
+    expect(
+      b
+        .current()
+        .catalog?.entries.find(e => e.service === 'allowed.googleapis.com')
+        ?.tier,
+    ).toBe('forbidden');
+    expect(b.current().lastAttempt?.at).toEqual(clock);
+  });
+
+  it('does not reload when the shared store did not change (one cheap version read)', async () => {
+    const store = memoryStore();
+    const sync = createCatalogSync({
+      source: source([TEST_CATALOG_YAML]),
+      store,
+      logger: mockServices.logger.mock(),
+      now,
+    });
+    await sync.syncOnce();
+    const loadActive = jest.spyOn(store, 'loadActive');
+    await sync.refresh();
+    await sync.refresh();
+    expect(loadActive).not.toHaveBeenCalled();
+    expect(store.versionReads).toBe(2);
   });
 });
