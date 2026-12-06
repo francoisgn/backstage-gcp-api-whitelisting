@@ -13,7 +13,7 @@ import { createBuiltInPatcher } from '@belayline/backstage-plugin-gcp-api-allowl
 import { testCatalog } from '../database/testFixtures';
 import { createProjectApiReader } from '../projects/projectApis';
 import { createMemoryChangeStore } from './memoryChanges';
-import { createChangeSubmitter } from './submitChanges';
+import { changeBranchName, createChangeSubmitter } from './submitChanges';
 
 const PROJECT_A = 'proj-a';
 
@@ -230,5 +230,12 @@ describe('createChangeSubmitter', () => {
     await expect(
       submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, { mayToggle: false }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('changes the branch when the base file changed, so that a batch can be sent again', () => {
+    const name = (base: string) =>
+      changeBranchName('p', PROJECT_A, ['a.googleapis.com'], [], base);
+    expect(name(TFVARS)).toBe(name(TFVARS));
+    expect(name(TFVARS)).not.toBe(name(`${TFVARS}# edited\n`));
   });
 });

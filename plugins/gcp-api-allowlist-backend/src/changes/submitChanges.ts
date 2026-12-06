@@ -44,17 +44,22 @@ export interface ChangeSubmitterSettings {
 
 const ACTION = `${GCP_API_ALLOWLIST_PLUGIN_ID}.change`;
 
-/** `<branchPrefix>/<projectId>/<12 hex>`: the same batch on the same project always gives the same branch. */
+/**
+ * `<branchPrefix>/<projectId>/<12 hex>`: the same batch on the same project and the same base file always gives the
+ * same branch. The base file is part of the key so that the same batch can be submitted again once the file changed.
+ */
 export function changeBranchName(
   prefix: string,
   projectId: string,
   apisToEnable: readonly string[],
   apisToDisable: readonly string[],
+  baseContent: string,
 ): string {
   const key = JSON.stringify([
     projectId,
     [...apisToEnable].sort(),
     [...apisToDisable].sort(),
+    createHash('sha256').update(baseContent).digest('hex'),
   ]);
   const hash = createHash('sha256').update(key).digest('hex').slice(0, 12);
   return `${prefix}/${projectId}/${hash}`;
@@ -166,6 +171,7 @@ export function createChangeSubmitter(options: {
       projectId,
       diff.apisToEnable,
       diff.apisToDisable,
+      before,
     );
     const summary = `${projectId}: ${diff.summary} (${[
       ...diff.apisToEnable.map(s => `+${s}`),

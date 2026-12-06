@@ -21,7 +21,7 @@ each one is slow. This plugin sits in between: a declarative **allowlist catalog
 locked), a **switchboard** per project scoped by gcp-core, **batch changes applied as GitLab merge requests or
 GitHub pull requests** to your Terraform, YAML or JSON, an **exception workflow** for restricted APIs, a **drift
 monitor** and **KPIs**. Read-only on Google Cloud, shadow mode by default. Also known as an API whitelist or
-whitelisting tool; this project says allowlist. Status: **pre-alpha, LOT-001 in progress** (see [Progress](#progress)).
+whitelisting tool; this project says allowlist. Status: **pre-alpha, LOT-001 in review** (see [Progress](#progress)).
 
 ## What it changes, concretely
 
@@ -59,7 +59,7 @@ whitelisting tool; this project says allowlist. Status: **pre-alpha, LOT-001 in 
 <!-- harness:begin progress -->
 | Lot | Scope | State | Issue / PR |
 |---|---|---|---|
-| LOT-001 | M1 Backend core: catalog contract and loader, engines, patchers, schema, gcp-core wiring | 🔵 in progress | #1 |
+| LOT-001 | M1 Backend core: catalog contract and loader, engines, patchers, schema, gcp-core wiring | 🟠 in review | #1 |
 | LOT-002 | M2 Self-service UI: project selector, switchboard, batch review, GitOps submission, exceptions | ⚪ to do | #2 |
 | LOT-003 | M3 Admin governance UI: exception queue, drift scan and remediation, sync status, audit log | ⚪ to do | #3 |
 | LOT-004 | M4 BI, KPIs, CSV exports, OpenAPI, PostgreSQL end-to-end tests | ⚪ to do | #4 |
