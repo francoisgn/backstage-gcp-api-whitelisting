@@ -204,6 +204,12 @@ yarn lint || rc=1
 yarn test --coverage || rc=1
 yarn build || rc=1
 yarn check:generated || rc=1
+# The store and plugin tests need PostgreSQL 16 (CI: a service container). Without GCP_API_ALLOWLIST_TEST_PG they are
+# skipped: the step cannot be OK, only INCOMPLETE (75) when nothing else failed.
+if [ "$rc" = 0 ] && [ -z "${GCP_API_ALLOWLIST_TEST_PG:-}" ]; then
+  echo "GCP_API_ALLOWLIST_TEST_PG is not set: PostgreSQL tests were skipped (plugins/gcp-api-allowlist-backend/README.md)" >&2
+  rc=75
+fi
 exit "$rc"
 CMD
 

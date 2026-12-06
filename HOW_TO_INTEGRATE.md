@@ -73,10 +73,22 @@ Add the packages to the backend and the app (`templates/backend-wiring.ts`, `tem
 grant the permissions `gcp.apiallowlist.project.read`, `gcp.apiallowlist.project.toggle` and
 `gcp.apiallowlist.admin.manage` in the organisation's permission policy. Stop and ask who is an admin.
 
+The backend needs:
+
+- **PostgreSQL** as the Backstage database: the jobs take PostgreSQL advisory locks (gcp-core `withAdvisoryLock`),
+  so SQLite is not supported. The plugin creates its tables at start (`api_*`, `api_allowlist_knex_migrations`).
+- **The software catalog backend**: the signed-in user's e-mail and groups come from the `User` and `Group`
+  entities (`spec.profile.email`), through gcp-core's identity resolver.
+- **A registered patcher**: `gitops.patcher` names a built-in patcher or one added by a backend module (above); an
+  unknown id stops the backend at start with the key to fix. Without `gitops.targetRepoUrl`, "Apply via GitOps"
+  answers `CONFIG_INVALID`.
+
 ## Phase 6. Verify
 
 1. `GET /api/gcp-api-allowlist/v1/health` answers `{ "status": "ok" }`.
-2. The catalog sync status shows the commit and the counts per tier, with no validation error.
+2. An admin runs `POST /api/gcp-api-allowlist/v1/super/catalog/sync` (or waits for `catalog.syncScheduleCron`); then
+   `GET /api/gcp-api-allowlist/v1/catalog` shows the entries, the version (a content digest `sha256:…` while the
+   gcp-core GitOps provider returns no commit SHA) and the last attempt, with no validation issue.
 3. In shadow mode, stage a toggle on a test project and apply: the audit log shows `shadow_skip` with the exact diff
    that would have been committed. Review the diff with the IaC owner.
 4. Only then set `shadowMode: false` (an operator decision) and repeat with one real request.

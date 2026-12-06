@@ -81,6 +81,22 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+    # Store and plugin tests run on a throwaway PostgreSQL 16 (SUITE.md §3), reachable only from this job, without a
+    # password (trust authentication: nothing to leak, the container dies with the job).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      GCP_API_ALLOWLIST_TEST_PG: postgres://postgres@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
