@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -19,8 +20,10 @@ import {
   request,
   ID_A,
   ID_B,
+  historyItem,
 } from '../testing/fixtures';
 import { AllowlistPage } from './AllowlistPage';
+import { HISTORY_REFRESH_MS } from './ChangeHistory';
 
 function Location() {
   const location = useLocation();
@@ -149,6 +152,37 @@ describe('AllowlistPage', () => {
     ).not.toBeInTheDocument();
     expect(api.getProjectApis).toHaveBeenCalledTimes(2);
     expect(api.getHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it('reloads the switchboard when a request of the history becomes final', async () => {
+    jest.useFakeTimers();
+    try {
+      const getHistory = jest
+        .fn()
+        .mockResolvedValueOnce({
+          items: [historyItem({ id: '1', gitopsStatus: 'MR_OPEN' })],
+        })
+        .mockResolvedValue({
+          items: [
+            historyItem({ id: '1', status: 'MERGED', gitopsStatus: 'MERGED' }),
+          ],
+        });
+      const api = renderPage(
+        mockApi({ getHistory }),
+        `/gcp-api-allowlist?project=${ID_A}`,
+      );
+      await screen.findByRole('switch', { name: 'Compute Engine API' });
+      await waitFor(() => expect(getHistory).toHaveBeenCalledTimes(1));
+      expect(api.getProjectApis).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        jest.advanceTimersByTime(HISTORY_REFRESH_MS);
+      });
+
+      await waitFor(() => expect(api.getProjectApis).toHaveBeenCalledTimes(2));
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('keeps the staged toggles when the submission fails', async () => {
