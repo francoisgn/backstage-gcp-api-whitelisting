@@ -21,6 +21,7 @@ import request from 'supertest';
 import {
   ChangeSubmitter,
   createChangeSubmitter,
+  directLedger,
 } from '../changes/submitChanges';
 import { UnprocessableError } from '../changes/errors';
 import { createExceptionRequester } from '../changes/requestException';
@@ -137,6 +138,7 @@ function app(options: {
     }),
     history: createHistoryTracker({
       changes,
+      ledger: directLedger(changes, createInMemoryAuditLog()),
       gitops,
       repository: REPO,
       logger: mockServices.logger.mock(),

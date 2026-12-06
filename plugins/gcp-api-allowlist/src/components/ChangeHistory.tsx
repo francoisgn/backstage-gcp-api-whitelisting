@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from '@backstage/core-plugin-api';
 import type {
   GitOpsTrackingStatus,
@@ -67,13 +67,19 @@ function Link(props: { href?: string; children: string }) {
  * Change history and pipeline tracker of a project (spec §4.2 item 4): date, actor, APIs, the GitOps status as the
  * backend tracks it (MR, pipeline, merged, applied as seen in the live state), and the MR/PR, pipeline and ITSM links. Refreshes every
  * `HISTORY_REFRESH_MS` while a request is still moving; `refreshKey` forces a reload (after a submission).
+ * `onSettled` is called when a request shown as moving becomes final (it no longer blocks its APIs: the switchboard
+ * reloads).
  */
 export function ChangeHistory(props: {
   projectId: string;
   refreshKey?: number;
+  onSettled?: () => void;
 }) {
   const api = useApi(gcpApiAllowlistApiRef);
   const [items, setItems] = useState<HistoryItem[]>();
+  const moving = useRef(new Set<string>());
+  const onSettled = useRef(props.onSettled);
+  onSettled.current = props.onSettled;
   const [error, setError] = useState<unknown>();
   const [tick, setTick] = useState(0);
 
@@ -84,6 +90,13 @@ export function ChangeHistory(props: {
     api.getHistory(props.projectId).then(
       response => {
         if (!live) return;
+        const settled = response.items.some(
+          i => moving.current.has(i.id) && FINAL.has(i.gitopsStatus),
+        );
+        moving.current = new Set(
+          response.items.filter(i => !FINAL.has(i.gitopsStatus)).map(i => i.id),
+        );
+        if (settled) onSettled.current?.();
         setItems(response.items);
         setError(undefined);
       },
@@ -96,12 +109,12 @@ export function ChangeHistory(props: {
     };
   }, [api, props.projectId, props.refreshKey, tick]);
 
-  const moving = (items ?? []).some(i => !FINAL.has(i.gitopsStatus));
+  const anyMoving = (items ?? []).some(i => !FINAL.has(i.gitopsStatus));
   useEffect(() => {
-    if (!moving) return undefined;
+    if (!anyMoving) return undefined;
     const timer = setTimeout(load, HISTORY_REFRESH_MS);
     return () => clearTimeout(timer);
-  }, [moving, items, load]);
+  }, [anyMoving, items, load]);
 
   if (error !== undefined) {
     return (

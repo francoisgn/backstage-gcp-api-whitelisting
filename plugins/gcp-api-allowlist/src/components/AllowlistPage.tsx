@@ -322,6 +322,7 @@ function ProjectView(props: {
       <ChangeHistory
         projectId={props.projectId}
         refreshKey={props.historyKey}
+        onSettled={apis.reload}
       />
     </>
   );

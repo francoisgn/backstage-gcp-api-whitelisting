@@ -337,6 +337,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
             }),
             history: createHistoryTracker({
               changes: stores.changes,
+              ledger,
               gitops,
               repository: targetRepoUrl
                 ? repositoryFromUrl(targetRepoUrl)

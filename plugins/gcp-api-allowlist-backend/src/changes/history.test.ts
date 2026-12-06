@@ -1,7 +1,11 @@
 import { mockServices } from '@backstage/backend-test-utils';
-import { createSimulatedGitOpsProvider } from '@belayline/backstage-plugin-gcp-core-node';
+import {
+  createInMemoryAuditLog,
+  createSimulatedGitOpsProvider,
+} from '@belayline/backstage-plugin-gcp-core-node';
 import type { GcpGitOpsProvider } from '@belayline/backstage-plugin-gcp-core-node';
 import { createMemoryChangeStore } from './memoryChanges';
+import { createMemoryLedger } from './ledger';
 import { createHistoryTracker } from './history';
 
 const PROJECT_A = 'proj-a';
@@ -36,6 +40,14 @@ async function seed(
   return row.id;
 }
 
+/** The ledger of a test: the row updates and their audit entries, all or nothing. */
+function ledgerOf(
+  changes: ReturnType<typeof createMemoryChangeStore>,
+  audit = createInMemoryAuditLog({ now: () => NOW }),
+) {
+  return createMemoryLedger(changes, audit);
+}
+
 function provider(
   answers: Partial<
     Pick<GcpGitOpsProvider, 'getChangeRequestState' | 'getPipelineStatus'>
@@ -57,6 +69,7 @@ describe('createHistoryTracker', () => {
     }));
     const tracker = createHistoryTracker({
       changes,
+      ledger: ledgerOf(changes),
       gitops: provider({ getChangeRequestState, getPipelineStatus }),
       repository: REPO,
       logger: mockServices.logger.mock(),
@@ -85,6 +98,7 @@ describe('createHistoryTracker', () => {
     await seed(changes, 'MR_OPEN', { mrId: '7' });
     const tracker = createHistoryTracker({
       changes,
+      ledger: ledgerOf(changes),
       gitops: provider({
         getChangeRequestState: async () => 'open',
         getPipelineStatus: async () => ({ state: 'running' }),
@@ -102,6 +116,7 @@ describe('createHistoryTracker', () => {
     await seed(changes, 'MR_OPEN', { mrId: '7' });
     const tracker = createHistoryTracker({
       changes,
+      ledger: ledgerOf(changes),
       gitops: provider({
         getChangeRequestState: async () => {
           throw new Error('provider down');
@@ -121,6 +136,7 @@ describe('createHistoryTracker', () => {
     const getChangeRequestState = jest.fn();
     const tracker = createHistoryTracker({
       changes,
+      ledger: ledgerOf(changes),
       gitops: provider({ getChangeRequestState }),
       repository: REPO,
       logger: mockServices.logger.mock(),
@@ -135,6 +151,7 @@ describe('createHistoryTracker', () => {
     await seed(changes, 'MR_OPEN', { mrId: '7' });
     const tracker = createHistoryTracker({
       changes,
+      ledger: ledgerOf(changes),
       gitops: provider({
         getChangeRequestState: async () => 'closed',
         getPipelineStatus: async () => ({ state: 'unknown' }),
@@ -157,6 +174,7 @@ describe('createHistoryTracker', () => {
       await seed(changes, 'MR_OPEN', { mrId: '7' });
       const tracker = createHistoryTracker({
         changes,
+        ledger: ledgerOf(changes),
         gitops: provider({
           getChangeRequestState: async () => 'merged',
           getPipelineStatus: async () => ({ state: pipeline }),
@@ -178,6 +196,7 @@ describe('createHistoryTracker', () => {
     const enabledServices = jest.fn(async () => ['ALLOWED.googleapis.com']);
     const tracker = createHistoryTracker({
       changes,
+      ledger: ledgerOf(changes),
       gitops: provider({
         getChangeRequestState: async () => 'merged',
         getPipelineStatus: async () => ({ state: 'unknown' }),
@@ -201,6 +220,7 @@ describe('createHistoryTracker', () => {
     const enabledServices = jest.fn(async () => ['other.googleapis.com']);
     const tracker = createHistoryTracker({
       changes,
+      ledger: ledgerOf(changes),
       gitops: provider({}),
       repository: REPO,
       enabledServices,
@@ -220,6 +240,7 @@ describe('createHistoryTracker', () => {
     const logger = mockServices.logger.mock();
     const tracker = createHistoryTracker({
       changes,
+      ledger: ledgerOf(changes),
       gitops: provider({}),
       repository: REPO,
       enabledServices: async () => {
@@ -241,6 +262,7 @@ describe('createHistoryTracker', () => {
     const enabledServices = jest.fn(async () => []);
     const tracker = createHistoryTracker({
       changes,
+      ledger: ledgerOf(changes),
       gitops: provider({}),
       repository: REPO,
       enabledServices,
@@ -250,5 +272,68 @@ describe('createHistoryTracker', () => {
     await tracker.list(PROJECT_A, 50);
 
     expect(enabledServices).not.toHaveBeenCalled();
+  });
+
+  it('stores each final state with its audit entry, in one transaction', async () => {
+    const changes = createMemoryChangeStore();
+    const id = await seed(changes, 'MR_OPEN', { mrId: '7' });
+    const audit = createInMemoryAuditLog({ now: () => NOW });
+    const tracker = createHistoryTracker({
+      changes,
+      ledger: ledgerOf(changes, audit),
+      gitops: provider({
+        getChangeRequestState: async () => 'merged',
+        getPipelineStatus: async () => ({ state: 'unknown' }),
+      }),
+      repository: REPO,
+      enabledServices: async () => ['allowed.googleapis.com'],
+      logger: mockServices.logger.mock(),
+      now: () => NOW,
+    });
+
+    await tracker.list(PROJECT_A, 50);
+
+    expect(audit.entries.map(e => [e.action, e.target, e.details])).toEqual([
+      [
+        'gcp-api-allowlist.change.tracked',
+        PROJECT_A,
+        { requestId: id, from: 'MR_OPEN', to: 'MERGED' },
+      ],
+      [
+        'gcp-api-allowlist.change.tracked',
+        PROJECT_A,
+        { requestId: id, from: 'MERGED', to: 'APPLIED' },
+      ],
+    ]);
+    expect(changes.rows[0].status).toBe('APPLIED');
+  });
+
+  it('keeps the stored status when its audit entry cannot be written, and shows what was observed', async () => {
+    const changes = createMemoryChangeStore();
+    await seed(changes, 'MR_OPEN', { mrId: '7' });
+    const memoryAudit = createInMemoryAuditLog({ now: () => NOW });
+    const failing = Object.assign(Object.create(memoryAudit), {
+      entries: memoryAudit.entries,
+      append: async () => {
+        throw new Error('audit table unavailable');
+      },
+    }) as typeof memoryAudit;
+    const logger = mockServices.logger.mock();
+    const tracker = createHistoryTracker({
+      changes,
+      ledger: ledgerOf(changes, failing),
+      gitops: provider({
+        getChangeRequestState: async () => 'merged',
+        getPipelineStatus: async () => ({ state: 'unknown' }),
+      }),
+      repository: REPO,
+      logger,
+    });
+
+    const [item] = await tracker.list(PROJECT_A, 50);
+
+    expect(item.gitopsStatus).toBe('MERGED');
+    expect(changes.rows[0].status).toBe('MR_OPEN');
+    expect(logger.warn).toHaveBeenCalled();
   });
 });

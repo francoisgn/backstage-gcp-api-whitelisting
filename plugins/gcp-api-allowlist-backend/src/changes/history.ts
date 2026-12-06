@@ -1,12 +1,18 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import {
+  GCP_API_ALLOWLIST_PLUGIN_ID,
   HistoryItem,
   isBatchApplied,
   trackChangeRequest,
   TrackedPipelineState,
 } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
 import type { GcpGitOpsProvider } from '@belayline/backstage-plugin-gcp-core-node';
-import type { ChangeRequest, Stores } from '../database/stores';
+import type {
+  ChangeRequest,
+  ChangeRequestUpdate,
+  Stores,
+} from '../database/stores';
+import type { ChangeLedger } from './ledger';
 
 const HTTPS = /^https:\/\/\S+$/;
 
@@ -27,7 +33,9 @@ type LiveState =
  * somebody reads the history.
  */
 export function createHistoryTracker(options: {
-  changes: Pick<Stores['changes'], 'listByProject' | 'update'>;
+  changes: Pick<Stores['changes'], 'listByProject'>;
+  /** Each stored status and its audit entry are written in one transaction. */
+  ledger: ChangeLedger;
   gitops: Pick<
     GcpGitOpsProvider,
     'getChangeRequestState' | 'getPipelineStatus'
@@ -67,6 +75,40 @@ export function createHistoryTracker(options: {
     }
   }
 
+  /**
+   * Stores what the tracker observed: the row update and, for a new status, an audit entry, in one transaction. A
+   * failed write keeps the stored row as it was (the next read tries again) and answers false.
+   */
+  async function store(
+    request: ChangeRequest,
+    update: Omit<ChangeRequestUpdate, 'now'>,
+  ): Promise<boolean> {
+    try {
+      await options.ledger.transaction(async tx => {
+        await tx.changes.update(request.id, { ...update, now: now() });
+        if (update.status && update.status !== request.status) {
+          await tx.audit.append({
+            actor: GCP_API_ALLOWLIST_PLUGIN_ID,
+            action: `${GCP_API_ALLOWLIST_PLUGIN_ID}.change.tracked`,
+            target: request.projectId,
+            dryRun: false,
+            details: {
+              requestId: request.id,
+              from: request.status,
+              to: update.status,
+            },
+          });
+        }
+      });
+      return true;
+    } catch {
+      options.logger.warn(
+        `The status of change request ${request.id} could not be stored`,
+      );
+      return false;
+    }
+  }
+
   async function track(request: ChangeRequest): Promise<HistoryItem> {
     if (request.status !== 'MR_OPEN' || !request.mrId || !options.repository) {
       return {
@@ -86,10 +128,15 @@ export function createHistoryTracker(options: {
         ? { pipelineUrl }
         : {}),
     };
-    if (Object.keys(update).length > 0) {
-      await options.changes.update(request.id, { ...update, now: now() });
+    if (Object.keys(update).length === 0) {
+      return { ...request, gitopsStatus: tracked.display };
     }
-    return { ...request, ...update, gitopsStatus: tracked.display };
+    const stored = await store(request, update);
+    return {
+      ...request,
+      ...(stored ? update : {}),
+      gitopsStatus: tracked.display,
+    };
   }
 
   /** `MERGED` rows whose batch the live state shows become `APPLIED`; the live state is read once. */
@@ -116,8 +163,10 @@ export function createHistoryTracker(options: {
         out.push(item);
         continue;
       }
-      await options.changes.update(item.id, { status: 'APPLIED', now: now() });
-      out.push({ ...item, status: 'APPLIED', gitopsStatus: 'APPLIED' });
+      const stored = await store(item, { status: 'APPLIED' });
+      out.push(
+        stored ? { ...item, status: 'APPLIED', gitopsStatus: 'APPLIED' } : item,
+      );
     }
     return out;
   }

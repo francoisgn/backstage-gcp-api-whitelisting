@@ -143,6 +143,36 @@ describe('ChangeHistory', () => {
     expect(getHistory).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the page when a request it showed as moving becomes final, so the switchboard reloads', async () => {
+    jest.useFakeTimers();
+    const getHistory = jest
+      .fn()
+      .mockResolvedValueOnce({
+        items: [historyItem({ id: '1', gitopsStatus: 'MR_OPEN' })],
+      })
+      .mockResolvedValue({
+        items: [
+          historyItem({ id: '1', status: 'MERGED', gitopsStatus: 'MERGED' }),
+        ],
+      });
+    const onSettled = jest.fn();
+    render(
+      <TestApiProvider
+        apis={[[gcpApiAllowlistApiRef, mockApi({ getHistory })]]}
+      >
+        <ChangeHistory projectId={ID_A} onSettled={onSettled} />
+      </TestApiProvider>,
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent('MR_OPEN');
+    expect(onSettled).not.toHaveBeenCalled();
+
+    await act(async () => {
+      jest.advanceTimersByTime(HISTORY_REFRESH_MS);
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('MERGED');
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
   it('shows an empty state without requests, and an error with retry', async () => {
     const getHistory = jest
       .fn()
