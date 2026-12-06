@@ -12,10 +12,12 @@ import {
   createSimulatedItsmHook,
   createSimulatedProjectAccessResolver,
   createSimulatedServiceUsageClient,
+  GcpGitOpsProvider,
   SimulatedProject,
   UserIdentityResolver,
 } from '@belayline/backstage-plugin-gcp-core-node';
 import { createBuiltInPatcher } from '@belayline/backstage-plugin-gcp-api-allowlist-node';
+import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
 import express from 'express';
 import request from 'supertest';
 import {
@@ -44,6 +46,8 @@ function app(options: {
   /** Extra projects of the simulated resolver. */
   extraProjects?: SimulatedProject[];
   credentials?: BackstageCredentials;
+  /** Replaces the simulated GitOps provider's request opening. */
+  openChangeRequest?: GcpGitOpsProvider['openChangeRequest'];
 }) {
   const permissions = mockServices.permissions.mock({
     authorize: async requests =>
@@ -91,9 +95,12 @@ function app(options: {
     activeExceptions: async () => [],
     ignoreServices: [],
   });
-  const gitops = createSimulatedGitOpsProvider({
+  const simulated = createSimulatedGitOpsProvider({
     files: { [REPO]: { [FILE]: 'activate_apis = []\n' } },
   });
+  const gitops = options.openChangeRequest
+    ? { ...simulated, openChangeRequest: options.openChangeRequest }
+    : simulated;
   const submitter = createChangeSubmitter({
     reader,
     changes,
@@ -149,7 +156,7 @@ function app(options: {
     logger: mockServices.logger.mock(),
   });
   const server = express().use(router);
-  return { server, syncCatalog };
+  return { server, syncCatalog, gitops: simulated };
 }
 
 const ALL = [
@@ -299,6 +306,56 @@ describe('createApiRouter', () => {
       mrId: '1',
       gitopsStatus: 'MR_OPEN',
     });
+  });
+
+  it('lets a batch whose request was closed without merge be submitted again (201, next branch)', async () => {
+    const { server, gitops } = app({ allow: ALL });
+    const batch = {
+      toggles: [{ service: 'allowed.googleapis.com', enable: true }],
+    };
+    const first = await request(server)
+      .post(`/v1/projects/${PROJECT_A}/changes`)
+      .send(batch);
+    expect(first.status).toBe(201);
+    gitops.close({
+      repository: REPO,
+      id: first.body.request.mrId,
+      url: first.body.request.mrUrl,
+      branch: first.body.request.branch,
+    });
+    const history = await request(server).get(
+      `/v1/projects/${PROJECT_A}/history`,
+    );
+    expect(history.body.items[0]).toMatchObject({ status: 'REJECTED' });
+
+    const second = await request(server)
+      .post(`/v1/projects/${PROJECT_A}/changes`)
+      .send(batch);
+
+    expect(second.status).toBe(201);
+    expect(second.body.request).toMatchObject({
+      status: 'MR_OPEN',
+      branch: `${first.body.request.branch}-2`,
+    });
+  });
+
+  it('answers 409 with its own reason when every branch of the batch is taken, never 502', async () => {
+    const { server } = app({
+      allow: ALL,
+      openChangeRequest: async input => {
+        throw new GcpCoreError('CONFLICT', `Branch ${input.branch} exists`);
+      },
+    });
+    const res = await request(server)
+      .post(`/v1/projects/${PROJECT_A}/changes`)
+      .send({ toggles: [{ service: 'allowed.googleapis.com', enable: true }] });
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatchObject({
+      code: 'CONFLICT',
+      details: { reason: 'branch-exists' },
+    });
+    expect(JSON.stringify(res.body)).not.toContain('Branch ');
   });
 
   it('records an exception request (201, PENDING_APPROVAL) and shows it on the row', async () => {
