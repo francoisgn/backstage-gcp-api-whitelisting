@@ -17,6 +17,7 @@ export const HISTORY_REFRESH_MS = 30_000;
 
 /** Statuses after which a request no longer changes: no refresh needed. */
 const FINAL: ReadonlySet<GitOpsTrackingStatus> = new Set<GitOpsTrackingStatus>([
+  'MERGED',
   'APPLIED',
   'REJECTED',
   'FAILED',
@@ -25,6 +26,8 @@ const FINAL: ReadonlySet<GitOpsTrackingStatus> = new Set<GitOpsTrackingStatus>([
 
 const COLOUR: Record<GitOpsTrackingStatus, RagStatus> = {
   APPLIED: 'green',
+  // Merged and no longer blocking; the live state does not show the batch yet.
+  MERGED: 'green',
   MR_OPEN: 'amber',
   PIPELINE_RUNNING: 'amber',
   PENDING_APPROVAL: 'amber',
@@ -35,8 +38,13 @@ const COLOUR: Record<GitOpsTrackingStatus, RagStatus> = {
   DRY_RUN: 'grey',
 };
 
-const label = (status: GitOpsTrackingStatus) =>
-  status === 'DRY_RUN' ? 'DRY RUN (nothing sent)' : status;
+const LABEL: Partial<Record<GitOpsTrackingStatus, string>> = {
+  DRY_RUN: 'DRY RUN (nothing sent)',
+  MERGED: 'MERGED (apply not observed yet)',
+  APPLIED: 'APPLIED (seen in the live state)',
+};
+
+const label = (status: GitOpsTrackingStatus) => LABEL[status] ?? status;
 
 /** `2026-12-06 10:00 UTC`: the same on every browser, whatever its locale. */
 export function formatUtc(iso: string): string {
@@ -57,7 +65,7 @@ function Link(props: { href?: string; children: string }) {
 
 /**
  * Change history and pipeline tracker of a project (spec §4.2 item 4): date, actor, APIs, the GitOps status as the
- * backend tracks it (MR, pipeline, applied), and the MR/PR, pipeline and ITSM links. Refreshes every
+ * backend tracks it (MR, pipeline, merged, applied as seen in the live state), and the MR/PR, pipeline and ITSM links. Refreshes every
  * `HISTORY_REFRESH_MS` while a request is still moving; `refreshKey` forces a reload (after a submission).
  */
 export function ChangeHistory(props: {

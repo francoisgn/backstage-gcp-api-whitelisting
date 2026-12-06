@@ -10,7 +10,7 @@ const NOW = new Date('2026-12-06T10:00:00Z');
 
 async function seed(
   changes: ReturnType<typeof createMemoryChangeStore>,
-  status: 'MR_OPEN' | 'APPLIED' | 'REJECTED',
+  status: 'MR_OPEN' | 'MERGED' | 'APPLIED' | 'REJECTED',
   extra: { mrId?: string; shadow?: boolean } = {},
 ) {
   const row = await changes.create({
@@ -65,17 +65,18 @@ describe('createHistoryTracker', () => {
 
     const items = await tracker.list(PROJECT_A, 50);
 
+    // A green pipeline before the merge is not the apply: merged is stored as MERGED.
     expect(items.map(i => [i.status, i.gitopsStatus])).toEqual([
       ['REJECTED', 'DRY_RUN'],
       ['APPLIED', 'APPLIED'],
-      ['APPLIED', 'APPLIED'],
+      ['MERGED', 'MERGED'],
     ]);
     expect(getChangeRequestState).toHaveBeenCalledTimes(1);
     expect(getChangeRequestState).toHaveBeenCalledWith(
       expect.objectContaining({ repository: REPO, id: '7' }),
     );
     const stored = changes.rows.find(r => r.id === open)!;
-    expect(stored.status).toBe('APPLIED');
+    expect(stored.status).toBe('MERGED');
     expect(stored.pipelineUrl).toBe('https://git.example.com/pipelines/1');
   });
 
@@ -147,5 +148,107 @@ describe('createHistoryTracker', () => {
       status: 'REJECTED',
       decisionReason: 'closed-without-merge',
     });
+  });
+
+  it.each(['unknown', 'running', 'failed', 'canceled'] as const)(
+    'stores MERGED for a merged request with a %s pipeline: it stops blocking its APIs',
+    async pipeline => {
+      const changes = createMemoryChangeStore();
+      await seed(changes, 'MR_OPEN', { mrId: '7' });
+      const tracker = createHistoryTracker({
+        changes,
+        gitops: provider({
+          getChangeRequestState: async () => 'merged',
+          getPipelineStatus: async () => ({ state: pipeline }),
+        }),
+        repository: REPO,
+        logger: mockServices.logger.mock(),
+      });
+
+      const [item] = await tracker.list(PROJECT_A, 50);
+
+      expect(item).toMatchObject({ status: 'MERGED', gitopsStatus: 'MERGED' });
+      expect(await changes.listOpen(PROJECT_A)).toEqual([]);
+    },
+  );
+
+  it('stores APPLIED once the live state of the project shows the merged batch', async () => {
+    const changes = createMemoryChangeStore();
+    await seed(changes, 'MR_OPEN', { mrId: '7' });
+    const enabledServices = jest.fn(async () => ['ALLOWED.googleapis.com']);
+    const tracker = createHistoryTracker({
+      changes,
+      gitops: provider({
+        getChangeRequestState: async () => 'merged',
+        getPipelineStatus: async () => ({ state: 'unknown' }),
+      }),
+      repository: REPO,
+      enabledServices,
+      logger: mockServices.logger.mock(),
+    });
+
+    const [item] = await tracker.list(PROJECT_A, 50);
+
+    expect(item).toMatchObject({ status: 'APPLIED', gitopsStatus: 'APPLIED' });
+    expect(changes.rows[0].status).toBe('APPLIED');
+    expect(enabledServices).toHaveBeenCalledWith(PROJECT_A);
+  });
+
+  it('keeps MERGED while the live state does not show the batch, and asks once per list', async () => {
+    const changes = createMemoryChangeStore();
+    await seed(changes, 'MERGED');
+    await seed(changes, 'MERGED');
+    const enabledServices = jest.fn(async () => ['other.googleapis.com']);
+    const tracker = createHistoryTracker({
+      changes,
+      gitops: provider({}),
+      repository: REPO,
+      enabledServices,
+      logger: mockServices.logger.mock(),
+    });
+
+    const items = await tracker.list(PROJECT_A, 50);
+
+    expect(items.map(i => i.gitopsStatus)).toEqual(['MERGED', 'MERGED']);
+    expect(changes.rows.map(r => r.status)).toEqual(['MERGED', 'MERGED']);
+    expect(enabledServices).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps MERGED when the live state cannot be read', async () => {
+    const changes = createMemoryChangeStore();
+    await seed(changes, 'MERGED');
+    const logger = mockServices.logger.mock();
+    const tracker = createHistoryTracker({
+      changes,
+      gitops: provider({}),
+      repository: REPO,
+      enabledServices: async () => {
+        throw new Error('permission denied');
+      },
+      logger,
+    });
+
+    const [item] = await tracker.list(PROJECT_A, 50);
+
+    expect(item.gitopsStatus).toBe('MERGED');
+    expect(changes.rows[0].status).toBe('MERGED');
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it('does not read the live state when no request is merged', async () => {
+    const changes = createMemoryChangeStore();
+    await seed(changes, 'APPLIED');
+    const enabledServices = jest.fn(async () => []);
+    const tracker = createHistoryTracker({
+      changes,
+      gitops: provider({}),
+      repository: REPO,
+      enabledServices,
+      logger: mockServices.logger.mock(),
+    });
+
+    await tracker.list(PROJECT_A, 50);
+
+    expect(enabledServices).not.toHaveBeenCalled();
   });
 });

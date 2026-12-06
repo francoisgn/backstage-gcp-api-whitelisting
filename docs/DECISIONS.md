@@ -38,4 +38,5 @@ Deviations from the spec that an agent proposes (each with its ADR and a `status
 bind until the operator accepts them; the accepted one moves to the table above as `in force`. Kept outside the
 table because `.harness/scripts/decisions-check.py` knows no `proposed` status.
 
+- 2026-12-06 · `change.status-merged` · A merged request is stored `MERGED` (final, no longer blocking its APIs) and becomes `APPLIED` only when the live Service Usage state shows the batch (spec §6.1 lists five statuses); ADR 0007, #36. Source: Agent proposal after the LOT-002 review, 2026-12-06. Status: proposed.
 - 2026-12-06 · `gitops.auto-merge` · `autoMergeAllowedTier: true` logs a warning and merge requests wait for review until gcp-core's GitOps provider can ask for auto-merge (spec §6.3); ADR 0006, #34. Source: Agent proposal, 2026-12-06. Status: proposed.

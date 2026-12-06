@@ -43,10 +43,16 @@ export const exceptionRequestSchema = z.strictObject({
 /** @public */
 export type ExceptionRequest = z.infer<typeof exceptionRequestSchema>;
 
-/** Status of a stored change request (spec §6.1). @public */
+/**
+ * Status of a stored change request (spec §6.1). `MERGED`: the merge or pull request was merged and the live state
+ * does not show the batch yet; `APPLIED`: the live state of the project shows the batch (ADR 0007).
+ *
+ * @public
+ */
 export const CHANGE_REQUEST_STATUSES = [
   'PENDING_APPROVAL',
   'MR_OPEN',
+  'MERGED',
   'APPLIED',
   'REJECTED',
   'FAILED',

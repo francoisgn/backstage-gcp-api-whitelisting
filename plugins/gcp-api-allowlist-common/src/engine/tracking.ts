@@ -42,9 +42,12 @@ export interface TrackedChangeRequest {
 }
 
 /**
- * The GitOps status of a change request for the history and pipeline tracker (spec §4.2 item 4). A provider that
- * cannot answer, or a merged request whose pipeline is unknown, is `UNKNOWN`, never `FAILED`. Final states read
- * from the provider (applied, failed after merge, closed without merge) are returned in `persist`. Pure.
+ * The GitOps status of a change request for the history and pipeline tracker (spec §4.2 item 4), named for what was
+ * observed. A provider that cannot answer is `UNKNOWN`, never `FAILED`. A merged request is `MERGED` whatever its
+ * pipeline said: the pipeline read is the one of the request before the merge, not the apply on the target branch,
+ * so it proves nothing about the apply; {@link isBatchApplied} turns `MERGED` into `APPLIED` once the live state
+ * shows the batch. A closed request is `REJECTED`. Final states are returned in `persist`, so that the request stops
+ * blocking its APIs. Pure.
  *
  * @public
  */
@@ -70,10 +73,25 @@ export function trackChangeRequest(
     // A failed pipeline on an open request can still be fixed by a new commit: shown, not stored.
     return { display: pipeline === 'failed' ? 'FAILED' : 'MR_OPEN' };
   }
-  if (running) return { display: 'PIPELINE_RUNNING' };
-  if (pipeline === 'success') return { display: 'APPLIED', persist: 'APPLIED' };
-  if (pipeline === 'failed' || pipeline === 'canceled') {
-    return { display: 'FAILED', persist: 'FAILED' };
-  }
-  return { display: 'UNKNOWN' };
+  return { display: 'MERGED', persist: 'MERGED' };
+}
+
+/**
+ * Whether the live state of the project shows a batch: every API it enables is enabled and every API it disables is
+ * not (service names compared without case). `APPLIED` means this was observed, not that a pipeline passed. Pure.
+ *
+ * @public
+ */
+export function isBatchApplied(
+  batch: {
+    apisToEnable: readonly string[];
+    apisToDisable: readonly string[];
+  },
+  enabledServices: readonly string[],
+): boolean {
+  const enabled = new Set(enabledServices.map(s => s.toLowerCase()));
+  return (
+    batch.apisToEnable.every(s => enabled.has(s.toLowerCase())) &&
+    batch.apisToDisable.every(s => !enabled.has(s.toLowerCase()))
+  );
 }

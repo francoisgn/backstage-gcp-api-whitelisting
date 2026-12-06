@@ -127,6 +127,22 @@ describe('ChangeHistory', () => {
     expect(getHistory).toHaveBeenCalledTimes(3);
   });
 
+  it('shows a merged request as merged, apply not observed, and stops refreshing', async () => {
+    jest.useFakeTimers();
+    const getHistory = jest.fn(async () => ({
+      items: [historyItem({ status: 'MERGED', gitopsStatus: 'MERGED' })],
+    }));
+    renderHistory(mockApi({ getHistory }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'MERGED (apply not observed yet)',
+    );
+
+    await act(async () => {
+      jest.advanceTimersByTime(HISTORY_REFRESH_MS * 3);
+    });
+    expect(getHistory).toHaveBeenCalledTimes(1);
+  });
+
   it('shows an empty state without requests, and an error with retry', async () => {
     const getHistory = jest
       .fn()

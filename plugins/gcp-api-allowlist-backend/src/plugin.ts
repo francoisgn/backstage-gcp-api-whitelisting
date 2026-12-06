@@ -240,17 +240,18 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
           },
         });
 
+        const serviceUsage = trackServiceUsage(
+          settings.simulated
+            ? createSimulatedCatalogServiceUsage(
+                () => catalogSync.current().catalog,
+              )
+            : deps.gcpCore.clients.serviceUsage,
+          telemetry,
+          'UX',
+        );
         const reader = createProjectApiReader({
           projects: healthState.trackResolver(deps.gcpCore.projects),
-          serviceUsage: trackServiceUsage(
-            settings.simulated
-              ? createSimulatedCatalogServiceUsage(
-                  () => catalogSync.current().catalog,
-                )
-              : deps.gcpCore.clients.serviceUsage,
-            telemetry,
-            'UX',
-          ),
+          serviceUsage,
           catalog: () => catalogSync.current().catalog,
           openChanges: id => stores.changes.listOpen(id),
           activeExceptions: (id, now) => stores.exceptions.listActive(id, now),
@@ -340,6 +341,8 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               repository: targetRepoUrl
                 ? repositoryFromUrl(targetRepoUrl)
                 : undefined,
+              enabledServices: projectId =>
+                serviceUsage.listEnabledServices(projectId),
               logger,
             }).list,
             shadowMode,

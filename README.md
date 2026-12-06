@@ -34,6 +34,13 @@ whitelisting tool; this project says allowlist. Status: **pre-alpha, LOT-001 in 
 | Nobody knows which projects run forbidden or uncataloged APIs | A scheduled **drift scan**: forbidden enabled, restricted without exception, locked disabled, uncataloged |
 | Compliance and adoption are guessed | **KPIs and CSV exports**: compliance rate, top APIs, lead time to apply |
 
+**Change history statuses.** `MR_OPEN` (or `PIPELINE_RUNNING`) while the merge or pull request is open; `REJECTED`
+when it was closed without merge; `MERGED` once merged, while the project's live state does not show the batch yet;
+`APPLIED` when the live Service Usage state of the project shows every API of the batch (observed, never inferred
+from a pipeline: the pipeline the forge reports is the one before the merge). A merged request no longer blocks its
+APIs. Statuses are refreshed only when somebody opens the project's change history (every 30 s while it is open and a
+request is still moving): no background job refreshes them yet ([ADR 0007](docs/adr/0007-merged-change-request-status.md)).
+
 ## Architecture
 
 ![Planned architecture (nothing shipped yet): the allowlist catalog in the adopter's Git feeds the backend plugin (catalog sync, REST v1, drift job, permissions), which uses the pure engines (merge, drift, diff, patchers) of the common and node packages, stores requests, exceptions, drift and audit in PostgreSQL, and serves the frontend plugin; below, the Service Usage API is read through the gcp-core service, which also opens merge or pull requests in the adopter's IaC repository and records tickets in the optional ITSM](docs/diagrams/architecture.svg)

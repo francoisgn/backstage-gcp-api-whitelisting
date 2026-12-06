@@ -1,6 +1,7 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import {
   HistoryItem,
+  isBatchApplied,
   trackChangeRequest,
   TrackedPipelineState,
 } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
@@ -21,7 +22,9 @@ type LiveState =
  * The change history and pipeline tracker (spec §4.2 item 4): the project's latest requests, each `MR_OPEN` one
  * refreshed from gcp-core's GitOps provider (merge request state, then pipeline status). A final state read from
  * the provider is stored, so that the request stops blocking its APIs; a provider failure shows `UNKNOWN` and
- * changes nothing.
+ * changes nothing. A `MERGED` request becomes `APPLIED` once the live state of the project shows its batch
+ * (`enabledServices`, read at most once per list). Nothing runs in the background: requests are refreshed when
+ * somebody reads the history.
  */
 export function createHistoryTracker(options: {
   changes: Pick<Stores['changes'], 'listByProject' | 'update'>;
@@ -31,6 +34,8 @@ export function createHistoryTracker(options: {
   >;
   /** The IaC repository of the merge requests; without one, open requests are not refreshed. */
   repository?: string;
+  /** The services enabled on a project (Service Usage); without it, `MERGED` stays `MERGED`. */
+  enabledServices?: (projectId: string) => Promise<readonly string[]>;
   logger: LoggerService;
   now?: () => Date;
 }) {
@@ -87,6 +92,36 @@ export function createHistoryTracker(options: {
     return { ...request, ...update, gitopsStatus: tracked.display };
   }
 
+  /** `MERGED` rows whose batch the live state shows become `APPLIED`; the live state is read once. */
+  async function reconcile(
+    projectId: string,
+    items: HistoryItem[],
+  ): Promise<HistoryItem[]> {
+    if (!options.enabledServices || !items.some(i => i.status === 'MERGED')) {
+      return items;
+    }
+    let enabled: readonly string[];
+    try {
+      enabled = await options.enabledServices(projectId);
+    } catch {
+      // The error text may name a credential or a URL: it is not logged.
+      options.logger.warn(
+        `Live state of ${projectId} unavailable: merged requests stay MERGED`,
+      );
+      return items;
+    }
+    const out: HistoryItem[] = [];
+    for (const item of items) {
+      if (item.status !== 'MERGED' || !isBatchApplied(item, enabled)) {
+        out.push(item);
+        continue;
+      }
+      await options.changes.update(item.id, { status: 'APPLIED', now: now() });
+      out.push({ ...item, status: 'APPLIED', gitopsStatus: 'APPLIED' });
+    }
+    return out;
+  }
+
   async function list(
     projectId: string,
     limit: number,
@@ -95,7 +130,7 @@ export function createHistoryTracker(options: {
     // Few open requests per project: refreshed one after the other to stay under the provider's rate limits.
     const items: HistoryItem[] = [];
     for (const request of requests) items.push(await track(request));
-    return items;
+    return reconcile(projectId, items);
   }
 
   return { list };
