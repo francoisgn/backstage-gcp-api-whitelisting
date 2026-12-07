@@ -134,7 +134,7 @@ apis:
      2. Open a **GitLab MR / GitHub PR** (optionally auto-merging / triggering Terraform apply if configured for `tier: allowed`, or awaiting standard CI/CD review).
      3. Invoke `gcp-core` ITSM hook (e.g., **Jira**) to log the change (*actor, timestamp, project, APIs added/removed, MR/PR URL*).
 4. **Change History & Live Pipeline Tracker:**
-   - Per-project table showing recent change requests: `date`, `actor`, `APIs added/removed`, `GitOps status` (`MR_OPEN` / `PIPELINE_RUNNING` / `APPLIED` / `FAILED` / `REJECTED`), clickable links to the MR/PR and Jira ticket.
+   - Per-project table showing recent change requests: `date`, `actor`, `APIs added/removed`, `GitOps status` (`MR_OPEN` / `PIPELINE_RUNNING` / `MERGED` / `APPLIED` / `FAILED` / `REJECTED`; `MERGED` added by operator decision of 2026-12-07, ADR 0007), clickable links to the MR/PR and Jira ticket.
 
 ### 4.3 Pillar 2 — Admin / Security Governance UI
 - **Restricted-API Exception Queue:**
@@ -195,7 +195,7 @@ export interface GcpApiGitOpsPatcher {
 
 ### 6.1 Core PostgreSQL Tables (Knex Migrations)
 - `api_catalog_cache`: Parsed snapshot of the GitOps YAML catalog (`service` PK, `display_name`, `category`, `tier`, `environments_json`, `cost_impact`, `metadata_json`, `commit_sha`, `synced_at`).
-- `api_change_requests`: Every self-service toggle batch or restricted-API exception (`id`, `project_id`, `actor_email`, `kind` [`SELF_SERVICE`/`EXCEPTION`], `apis_enable_json`, `apis_disable_json`, `justification`, `status` [`PENDING_APPROVAL`/`MR_OPEN`/`APPLIED`/`REJECTED`/`FAILED`], `approved_by`, `decision_reason`, `mr_url`, `pipeline_url`, `itsm_ticket_key`, `itsm_ticket_url`, `created_at`, `updated_at`).
+- `api_change_requests`: Every self-service toggle batch or restricted-API exception (`id`, `project_id`, `actor_email`, `kind` [`SELF_SERVICE`/`EXCEPTION`], `apis_enable_json`, `apis_disable_json`, `justification`, `status` [`PENDING_APPROVAL`/`MR_OPEN`/`MERGED`/`APPLIED`/`REJECTED`/`FAILED`; `MERGED` added and `APPLIED` meaning "the live Service Usage state shows the batch" by operator decision of 2026-12-07, ADR 0007], `approved_by`, `decision_reason`, `mr_url`, `pipeline_url`, `itsm_ticket_key`, `itsm_ticket_url`, `created_at`, `updated_at`).
 - `api_exceptions`: Approved restricted-API exceptions per `(project_id, service)` with optional `expires_at`, `approved_by`, `reason`.
 - `api_drift_findings`: Detected drift (`id`, `project_id`, `service`, `kind` [`FORBIDDEN_ENABLED`/`UNAPPROVED_RESTRICTED`/`UNCATALOGED_ENABLED`], `detected_at`, `resolved_at`, `resolution`).
 - `api_audit_log`: Append-only audit log.

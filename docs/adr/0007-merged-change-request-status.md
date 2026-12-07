@@ -1,6 +1,7 @@
 # 0007 — A merged request is stored `MERGED`; `APPLIED` means the live state shows the batch
 
-**Status:** Proposed — 2026-12-06 (agent proposal after the LOT-002 review, awaiting the operator: #36)
+**Status:** Accepted — 2026-12-07 (operator decision on #36; proposed by an agent after the LOT-002 review on
+2026-12-06)
 
 ## Context
 
@@ -15,7 +16,7 @@ pipeline, a GitHub pull request whose CI reports commit statuses rather than che
 the target branch). Two failures followed: a merged request with an `unknown` pipeline stayed `MR_OPEN` for good and
 blocked its APIs; and `APPLIED` said the apply happened when only the plan before the merge had passed.
 
-## Decision (proposed)
+## Decision
 
 - A sixth stored status, `MERGED`: the request was merged; it is final for the GitOps tracker and no longer blocks its
   APIs, whatever the pipeline before the merge said.
