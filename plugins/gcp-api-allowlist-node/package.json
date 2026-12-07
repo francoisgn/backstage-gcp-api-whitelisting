@@ -13,7 +13,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/francoisgn/backstage-gcp-api-whitelisting",
+    "url": "https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist",
     "directory": "plugins/gcp-api-allowlist-node"
   },
   "backstage": {

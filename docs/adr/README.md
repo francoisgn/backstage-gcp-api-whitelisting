@@ -7,7 +7,7 @@ An accepted ADR is never rewritten: it is superseded, or amended with a dated no
 
 Every external fact cites an official source read on the date given in the ADR. What could not be verified is
 listed under "Open questions" of the ADR, never stated as a fact. The suite contract
-([SUITE.md](https://github.com/francoisgn/backstage-gcp-core-specs/blob/master/docs/suite/SUITE.md)) wins over these
+([SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/claude/idp-backstage-migration-vguvf7/docs/suite/SUITE.md)) wins over these
 ADRs; a deviation from the spec ([docs/spec/](../spec/gcp-api-allowlist-spec.md)) is an ADR plus a `proposed` row in
 [docs/DECISIONS.md](../DECISIONS.md).
 

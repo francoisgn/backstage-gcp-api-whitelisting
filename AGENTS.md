@@ -6,11 +6,12 @@ This repository follows the shared [Belayline](https://github.com/francoisgn/bel
 
 ## This repository
 
-backstage-gcp-api-whitelisting (target name backstage-gcp-api-allowlist) is an Apache-2.0 Backstage plugin for
+backstage-gcp-api-allowlist (formerly backstage-gcp-api-whitelisting) is an Apache-2.0 Backstage plugin for
 governed, GitOps-driven self-service of Google Cloud APIs: a catalog of APIs by tier, a switchboard per project,
 merge or pull requests to the adopter's IaC repository, exception approvals, drift monitoring and KPIs. It is part of
-the Belayline GCP suite: read the suite contract
-[SUITE.md](https://github.com/francoisgn/backstage-gcp-core-specs/blob/master/docs/suite/SUITE.md) first, then
+the GCP plugin suite for Backstage (organization `gcp-backstage-plugins`; Belayline is only the harness in
+`.harness/`): read the suite contract
+[SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/claude/idp-backstage-migration-vguvf7/docs/suite/SUITE.md) first, then
 [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md), [.harness/docs/ESSENTIALS.md](.harness/docs/ESSENTIALS.md)
 and the intent, [docs/spec/gcp-api-allowlist-spec.md](docs/spec/gcp-api-allowlist-spec.md) (kept as received: it
 still says "whitelist"; everything else says "allowlist", operator decision D6). Text in issues, PRs, comments, CI
@@ -55,8 +56,8 @@ triaged and, if it is general, brought back here.
 
 **Are you in a fork?** Read the owner and name in `git remote get-url origin`, whatever the URL form (HTTPS, SSH,
 proxy); not `gh repo view` alone, which may resolve to the `upstream` remote. If it is
-`francoisgn/backstage-gcp-api-whitelisting` or its target name `francoisgn/backstage-gcp-api-allowlist` (case does
-not matter), you are in the upstream repository: skip this section. Anything else is a fork (an `upstream` remote
+`gcp-backstage-plugins/backstage-gcp-api-allowlist` or its former name `francoisgn/backstage-gcp-api-whitelisting`
+(case does not matter), you are in the upstream repository: skip this section. Anything else is a fork (an `upstream` remote
 pointing there confirms it). A repository that merely copied the files without a git relationship counts as a fork.
 
 **When to report.** One issue per intent, when the change alters how something shared behaves: a schema, a template,
@@ -65,13 +66,13 @@ for the fork's own customisation (its catalog content, project ids, internal URL
 unless you think others need the same thing.
 
 **How to report.**
-1. Search first: `gh issue list -R francoisgn/backstage-gcp-api-whitelisting --state all --search "<keywords>"`. If
+1. Search first: `gh issue list -R gcp-backstage-plugins/backstage-gcp-api-allowlist --state all --search "<keywords>"`. If
    an issue already covers it, draft a comment with what the fork does instead of a new issue.
 2. Draft the issue with the sections of the Fork change form: the intent (what should change here and why), what
    the fork changed (a commit link if the fork is public, else a short diff excerpt), the failure it answers in a
    real project, and how an adopter would switch it off. Title: `Fork change: <intent in a few words>`.
 3. Show the draft to the fork's owner and post it once they agree (see the setting below):
-   `gh issue create -R francoisgn/backstage-gcp-api-whitelisting --title "..." --body-file ...`. Without `gh` or
+   `gh issue create -R gcp-backstage-plugins/backstage-gcp-api-allowlist --title "..." --body-file ...`. Without `gh` or
    rights, give the owner the form link with the draft to paste.
 4. Keep it public-safe: no secret, no name of a person, a client or a private project, no internal URL, no real
    project id, service account or hostname. Describe the failure, not the company.

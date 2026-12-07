@@ -2,8 +2,8 @@
 
 ![GCP API allowlist, open-source plug-in for Backstage: GitOps self-service of Google Cloud APIs, with allowed, restricted, forbidden and locked tiers](docs/assets/banner.png)
 
-[![CI](https://github.com/francoisgn/backstage-gcp-api-whitelisting/actions/workflows/ci.yml/badge.svg)](https://github.com/francoisgn/backstage-gcp-api-whitelisting/actions/workflows/ci.yml)
-![Backstage](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Ffrancoisgn%2Fbackstage-gcp-api-whitelisting%2Fmaster%2Fbackstage.json&query=%24.version&label=Backstage&color=9BF0E1&logo=backstage&logoColor=black)
+[![CI](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/actions/workflows/ci.yml/badge.svg)](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist/actions/workflows/ci.yml)
+![Backstage](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgcp-backstage-plugins%2Fbackstage-gcp-api-allowlist%2Fmaster%2Fbackstage.json&query=%24.version&label=Backstage&color=9BF0E1&logo=backstage&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-plugin_code-3178C6?logo=typescript&logoColor=white)
 ![Google Cloud](https://img.shields.io/badge/Google_Cloud-Service_Usage-1E8E3E?logo=googlecloud&logoColor=white)
 ![Status](https://img.shields.io/badge/status-pre--alpha-orange)
@@ -81,8 +81,9 @@ States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 
 release committed in `.yarn/releases`):
 
 ```bash
-git clone https://github.com/francoisgn/backstage-gcp-api-whitelisting.git
-cd backstage-gcp-api-whitelisting
+git clone git@github.com:gcp-backstage-plugins/backstage-gcp-api-allowlist.git
+# or over HTTPS: git clone https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist.git
+cd backstage-gcp-api-allowlist
 yarn install --immutable && yarn tsc && yarn lint && yarn test && yarn build
 bash scripts/local-check.sh        # the repository checks, the same as CI
 ```
@@ -93,18 +94,20 @@ read [`templates/app-config.example.yaml`](templates/app-config.example.yaml); t
 
 ## Part of the suite
 
-This plugin belongs to the Belayline GCP suite for Backstage; the shared conventions are in the suite contract,
-[SUITE.md](https://github.com/francoisgn/backstage-gcp-core-specs/blob/master/docs/suite/SUITE.md). Repositories (current
-names; targets in SUITE.md §1), all under `francoisgn`:
+This plugin belongs to the GCP plugin suite for Backstage (Belayline is only the agent harness); the shared
+conventions are in the suite contract,
+[SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/claude/idp-backstage-migration-vguvf7/docs/suite/SUITE.md).
+Repositories, all under the [`gcp-backstage-plugins`](https://github.com/gcp-backstage-plugins) organization (former
+names under `francoisgn/` redirect):
 
 | Repository | What it is |
 |---|---|
-| [backstage-gcp-core-specs](https://github.com/francoisgn/backstage-gcp-core-specs) | gcp-core: shared foundation (auth, clients, project access, GitOps, ITSM, UI kit) |
-| [backstage-sub-manager-gca](https://github.com/francoisgn/backstage-sub-manager-gca) | Gemini Code Assist license manager |
-| [backstage-sub-manager-looker-core](https://github.com/francoisgn/backstage-sub-manager-looker-core) | Looker (Google Cloud core) admin |
-| [backstage-gcp-spend-protection](https://github.com/francoisgn/backstage-gcp-spend-protection) | Spend protection: budgets, alerts, reversible caps |
-| [backstage-gcp-api-whitelisting](https://github.com/francoisgn/backstage-gcp-api-whitelisting) | This plugin: GCP API allowlist |
-| [backstage-apigeeX-explorer](https://github.com/francoisgn/backstage-apigeeX-explorer) | Apigee X explorer |
+| [backstage-gcp-core](https://github.com/gcp-backstage-plugins/backstage-gcp-core) | gcp-core: shared foundation (auth, clients, project access, GitOps, ITSM, UI kit) |
+| [backstage-gca-license-manager](https://github.com/gcp-backstage-plugins/backstage-gca-license-manager) | Gemini Code Assist license manager |
+| [backstage-looker-core-admin](https://github.com/gcp-backstage-plugins/backstage-looker-core-admin) | Looker (Google Cloud core) admin |
+| [backstage-gcp-spend-protection](https://github.com/gcp-backstage-plugins/backstage-gcp-spend-protection) | Spend protection: budgets, alerts, reversible caps |
+| [backstage-gcp-api-allowlist](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist) | This plugin: GCP API allowlist |
+| [backstage-apigeeX-explorer](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer) | Apigee X explorer |
 
 ## For coding agents
 
