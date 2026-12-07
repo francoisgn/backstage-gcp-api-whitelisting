@@ -1,4 +1,4 @@
-import { isServiceName } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+import { isServiceName } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import { PatchError } from './errors';
 
 /**

@@ -6,8 +6,8 @@
 
 Spec §6.3 defines `gcpApiAllowlist.gitops.autoMergeAllowedTier` (default `false`): merge a self-service merge
 request of the `allowed` tier once its pipeline passes. ADR 0002 sends every write through the gcp-core GitOps
-provider inside `shadowWrite()`. At the pinned gcp-core commit (883d292) `GitOpsChangeRequestInput` has no
-auto-merge field, so the plugin cannot ask GitLab ("auto-merge",
+provider inside `shadowWrite()`. At the pinned gcp-core commits (883d292, still at e679b25)
+`GitOpsChangeRequestInput` has no auto-merge field, so the plugin cannot ask GitLab ("auto-merge",
 https://docs.gitlab.com/user/project/merge_requests/auto_merge/) or GitHub ("auto-merge",
 https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request)
 to merge without calling the provider outside gcp-core.

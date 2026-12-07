@@ -7,7 +7,7 @@ import {
   MergedApiRow,
   ProjectApisResponse,
   ProjectsResponse,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
   AllowlistApiError,
   gcpApiAllowlistApiRef,

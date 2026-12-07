@@ -6,11 +6,11 @@ import {
   DRIFT_SEVERITY,
   DriftKind,
   MergedApiRow,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
   EmptyState,
   StatusChip,
-} from '@belayline/backstage-plugin-gcp-core-react';
+} from '@gcp-backstage/backstage-plugin-gcp-core-react';
 import { httpsUrl, MUTED } from './shared';
 
 /** Staged toggles: service → wanted state. A service absent from the map is unchanged. */

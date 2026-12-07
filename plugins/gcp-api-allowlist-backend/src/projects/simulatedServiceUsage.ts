@@ -1,8 +1,8 @@
-import type { LoadedCatalog } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+import type { LoadedCatalog } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
   createSimulatedServiceUsageClient,
   ServiceUsageClient,
-} from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { createHash } from 'node:crypto';
 
 // An enabled service that no example catalog lists, so that the simulator shows an uncataloged row.

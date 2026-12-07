@@ -5,7 +5,7 @@ import type {
 
 /**
  * CI pipeline state of a merge or pull request, as gcp-core's GitOps provider normalises it (`PipelineState` of
- * `@belayline/backstage-plugin-gcp-core-common`).
+ * `@gcp-backstage/backstage-plugin-gcp-core-common`).
  *
  * @public
  */

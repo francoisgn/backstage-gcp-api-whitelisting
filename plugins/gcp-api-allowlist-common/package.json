@@ -1,5 +1,5 @@
 {
-  "name": "@belayline/backstage-plugin-gcp-api-allowlist-common",
+  "name": "@gcp-backstage/backstage-plugin-gcp-api-allowlist-common",
   "version": "0.0.0",
   "license": "Apache-2.0",
   "private": true,
@@ -20,10 +20,10 @@
     "role": "common-library",
     "pluginId": "gcp-api-allowlist",
     "pluginPackages": [
-      "@belayline/backstage-plugin-gcp-api-allowlist",
-      "@belayline/backstage-plugin-gcp-api-allowlist-backend",
-      "@belayline/backstage-plugin-gcp-api-allowlist-common",
-      "@belayline/backstage-plugin-gcp-api-allowlist-node"
+      "@gcp-backstage/backstage-plugin-gcp-api-allowlist",
+      "@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend",
+      "@gcp-backstage/backstage-plugin-gcp-api-allowlist-common",
+      "@gcp-backstage/backstage-plugin-gcp-api-allowlist-node"
     ]
   },
   "scripts": {
@@ -40,7 +40,7 @@
   },
   "devDependencies": {
     "@backstage/cli": "^0.36.8",
-    "@belayline/backstage-plugin-gcp-core-common": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-common&commit=883d29201ea63ee37084928fb522cbad9881b490",
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=e679b25a4cf0d59b6817dd066b7e7ac22e3ce9fb",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1"
   }

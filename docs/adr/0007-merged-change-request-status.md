@@ -8,8 +8,9 @@ Spec §6.1 lists the statuses of a change request as `PENDING_APPROVAL`, `MR_OPE
 `FAILED`, and §4.2 item 4 shows `MR_OPEN`, `PIPELINE_RUNNING`, `APPLIED`, `FAILED` or `REJECTED` in the history. The
 first implementation stored `APPLIED` when a merged request had a green pipeline, `FAILED` for a failed or cancelled
 one, and kept `MR_OPEN` when the pipeline was `unknown`. gcp-core's GitOps provider reports the pipeline of the
-request head, before the merge (`getPipelineStatus`, `PipelineState` of `@belayline/backstage-plugin-gcp-core-common`
-at the pinned commit 883d292), and gives `unknown` when the forge reports none (a GitLab merge request without a head
+request head, before the merge (`getPipelineStatus`, `PipelineState` of
+`@gcp-backstage/backstage-plugin-gcp-core-common` at the pinned commits 883d292 and e679b25), and gives `unknown` when
+the forge reports none (a GitLab merge request without a head
 pipeline, a GitHub pull request whose CI reports commit statuses rather than check runs, an apply that runs only on
 the target branch). Two failures followed: a merged request with an `unknown` pipeline stayed `MR_OPEN` for good and
 blocked its APIs; and `APPLIED` said the apply happened when only the plan before the merge had passed.

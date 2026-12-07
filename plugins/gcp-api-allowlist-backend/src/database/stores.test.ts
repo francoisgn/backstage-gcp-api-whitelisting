@@ -4,7 +4,7 @@ import { migrateDatabase } from './migrations';
 import { createStores, Stores } from './stores';
 import { createTestDatabase, describeWithPostgres } from './testDatabase';
 import { mockServices } from '@backstage/backend-test-utils';
-import { createSimulatedGitOpsProvider } from '@belayline/backstage-plugin-gcp-core-node';
+import { createSimulatedGitOpsProvider } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { createHistoryTracker } from '../changes/history';
 import { createDatabaseLedger } from '../changes/ledger';
 import { AUDIT_LOG_TABLE } from './migrations';

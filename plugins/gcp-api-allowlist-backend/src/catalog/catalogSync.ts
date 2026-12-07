@@ -2,7 +2,7 @@ import type { LoggerService } from '@backstage/backend-plugin-api';
 import {
   loadCatalog,
   LoadedCatalog,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import { createHash } from 'node:crypto';
 import type { CatalogAttempt, Stores } from '../database/stores';
 import type { CatalogSource } from './sources';

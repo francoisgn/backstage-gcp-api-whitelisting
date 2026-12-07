@@ -1,4 +1,4 @@
-import { withAdvisoryLock } from '@belayline/backstage-plugin-gcp-core-node';
+import { withAdvisoryLock } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import type { Knex } from 'knex';
 import type { Stores } from './stores';
 

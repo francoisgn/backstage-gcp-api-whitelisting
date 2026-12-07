@@ -19,9 +19,9 @@ Facts (read 2026-12-06):
   ([Build system](https://backstage.io/docs/tooling/cli/build-system)); recommended names
   `<prefix>-plugin-<pluginId>`, `-backend`, `-common`, `-node`
   ([Package metadata](https://backstage.io/docs/tooling/package-metadata)).
-- SUITE.md §2–§3: scope `@belayline`, Backstage 1.57.4, New Backend System only, new frontend system plus a legacy
-  `createPlugin` export, PostgreSQL 16, Zod on every payload, gcp-core consumed as a Yarn git dependency pinned to a
-  commit until npm publication.
+- SUITE.md §2–§3: scope `@gcp-backstage` (G4 of 2026-12-06, formerly `@belayline`), Backstage 1.57.4, New Backend
+  System only, new frontend system plus a legacy `createPlugin` export, PostgreSQL 16, Zod on every payload, gcp-core
+  consumed as a Yarn git dependency pinned to a commit until npm publication.
 
 ## Options
 
@@ -34,7 +34,7 @@ Facts (read 2026-12-06):
 
 ## Decision
 
-- Packages: `@belayline/backstage-plugin-gcp-api-allowlist` (frontend), `-backend`, `-common`, `-node`; plugin id
+- Packages: `@gcp-backstage/backstage-plugin-gcp-api-allowlist` (frontend), `-backend`, `-common`, `-node`; plugin id
   `gcp-api-allowlist`, configuration root `gcpApiAllowlist`, permissions `gcp.apiallowlist.*` (operator decision D6).
 - Import boundaries are enforced by ESLint (`scripts/eslint-import-boundary.cjs` and each package's `.eslintrc.js`):
   the frontend never imports the backend or `-node`; `-common` imports no Backstage backend or frontend package and

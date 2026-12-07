@@ -10,17 +10,17 @@ import {
   PendingStatus,
   ProjectListItem,
   ProjectSummary,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
   GcpCoreError,
   meetsAccessLevel,
   ProjectAccessLevel,
   ScopedGcpProject,
-} from '@belayline/backstage-plugin-gcp-core-common';
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type {
   GcpProjectAccessResolver,
   ServiceUsageClient,
-} from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 
 /** The signed-in user as gcp-core's identity resolver gives it (`email`, `userGroups`). */
 export interface UserScope {

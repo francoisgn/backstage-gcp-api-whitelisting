@@ -2,8 +2,8 @@ import { mockServices } from '@backstage/backend-test-utils';
 import {
   createInMemoryAuditLog,
   createSimulatedGitOpsProvider,
-} from '@belayline/backstage-plugin-gcp-core-node';
-import type { GcpGitOpsProvider } from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
+import type { GcpGitOpsProvider } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { createMemoryChangeStore } from './memoryChanges';
 import { createMemoryLedger } from './ledger';
 import { createHistoryTracker } from './history';

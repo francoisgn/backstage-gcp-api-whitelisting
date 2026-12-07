@@ -1,8 +1,8 @@
-import type { ProjectListItem } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+import type { ProjectListItem } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
   EmptyState,
   StatusChip,
-} from '@belayline/backstage-plugin-gcp-core-react';
+} from '@gcp-backstage/backstage-plugin-gcp-core-react';
 import { ACCENT, MUTED, RADIUS } from './shared';
 
 const plural = (n: number, one: string, many: string) =>

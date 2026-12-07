@@ -3,8 +3,8 @@
 const boundary = require('../../scripts/eslint-import-boundary.cjs');
 
 module.exports = boundary(__dirname, [
-  '@belayline/backstage-plugin-gcp-api-allowlist',
-  '@belayline/backstage-plugin-gcp-api-allowlist/**',
+  '@gcp-backstage/backstage-plugin-gcp-api-allowlist',
+  '@gcp-backstage/backstage-plugin-gcp-api-allowlist/**',
   '@backstage/core-*',
   '@backstage/core-*/**',
   '@backstage/frontend-*',

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { diffToggleBatch } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+import { diffToggleBatch } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import { rows } from '../testing/fixtures';
 import { Switchboard } from './Switchboard';
 

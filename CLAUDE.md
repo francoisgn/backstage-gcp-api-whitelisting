@@ -18,7 +18,7 @@ Skills: `/intent`, `/lot-start`, `/lot-finish`, `/local-check`, `/review-round`,
 ## The project
 Apache-2.0 Backstage plugin for governed, GitOps-driven self-service of Google Cloud APIs (plugin id
 `gcp-api-allowlist`, config root `gcpApiAllowlist`, permissions `gcp.apiallowlist.*`). Four packages (ADR 0001, yarn
-workspace `plugins/*`, scope `@belayline`): `plugins/gcp-api-allowlist` (frontend, new frontend system),
+workspace `plugins/*`, scope `@gcp-backstage`): `plugins/gcp-api-allowlist` (frontend, new frontend system),
 `plugins/gcp-api-allowlist-backend` (New Backend System), `plugins/gcp-api-allowlist-common` (contracts and pure
 engines) and `plugins/gcp-api-allowlist-node` (patcher contract, extension point, built-in patchers). Depends on
 gcp-core (SUITE.md §4). Public contract for adopters: `schemas/`, `templates/`, `HOW_TO_INTEGRATE.md`,

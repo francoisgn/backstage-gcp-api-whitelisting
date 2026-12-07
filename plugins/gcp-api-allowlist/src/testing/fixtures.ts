@@ -7,7 +7,7 @@ import {
   PendingChange,
   ProjectApisResponse,
   ProjectListItem,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import type { GcpApiAllowlistApi } from '../api/AllowlistClient';
 
 /** Project ids of the fixtures. */

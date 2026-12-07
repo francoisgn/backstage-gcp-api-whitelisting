@@ -32,7 +32,7 @@ service account, a permission, a repository or a ticket project. Never write a c
 
 1. **Backstage**: read `backstage.json` and `packages/backend/src/index.ts`. Stop and ask if the backend still uses
    the legacy `createRouter` wiring: the plugin does not support it.
-2. **gcp-core**: confirm the backend adds `@belayline/backstage-plugin-gcp-core-backend` or provides the
+2. **gcp-core**: confirm the backend adds `@gcp-backstage/backstage-plugin-gcp-core-backend` or provides the
    `gcpCoreServiceRef`; read its configuration to learn which projects a user can access and at which level
    (`read`, `configure`). Stop and ask which access level maps to "may toggle APIs".
 3. **Projects in scope**: the folder or project list the plugin will scan. Stop and ask; never enumerate the
@@ -53,8 +53,10 @@ service account, a permission, a repository or a ticket project. Never write a c
    `/gcp-api-allowlist`; no link without an http(s) `app.baseUrl`). If the app mounts the page at another path, set
    `pagePath` to it, or the link is dead.
    Reviewers who must read the reason open that link. The title and the commit subject are capped at 255 characters
-   (GitLab's title limit): a large batch shows the counts, the first APIs and "and n more"; the description keeps the
-   full list. `gitops.branchPrefix` is at most 100 characters, so that every branch stays under 200.
+   (GitLab's title limit), counted after gcp-core made them inert: a large batch shows the counts, the first APIs and
+   "and n more". The description is plain text (gcp-core writes it in a code fence and keeps at most 8000 characters):
+   it lists the APIs that fit there, then "and n more"; the file change of the request always holds every API.
+   `gitops.branchPrefix` is at most 100 characters, so that every branch stays under 200.
 6. **ITSM**: whether changes are recorded (Jira Data Center or Cloud, issues, webhook) and in which project.
 
 ## Phase 2. Write the catalog

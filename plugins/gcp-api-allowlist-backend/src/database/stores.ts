@@ -7,7 +7,7 @@ import {
   CatalogEntry,
   CatalogIssue,
   LoadedCatalog,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import type { Knex } from 'knex';
 
 /** Status of a change request (spec §6.1), from the REST contract. */

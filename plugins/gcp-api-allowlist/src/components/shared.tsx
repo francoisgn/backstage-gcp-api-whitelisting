@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useId, useRef } from 'react';
 import {
   cssVar,
   gcpSuiteTokens,
-} from '@belayline/backstage-plugin-gcp-core-react';
+} from '@gcp-backstage/backstage-plugin-gcp-core-react';
 
 /** Accent of this plugin and the suite colours (SUITE §8), overridable through `--gcp-suite-*` variables. */
 export const ACCENT = cssVar(

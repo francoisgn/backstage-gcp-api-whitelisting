@@ -4,29 +4,32 @@ import {
   GCP_API_ALLOWLIST_PLUGIN_ID,
   StagedToggle,
   ToggleBatchDiff,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
   GcpApiGitOpsPatcher,
   PatchError,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-node';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-node';
 import {
   AuditEntry,
   GcpCoreError,
   safeErrorSummary,
-} from '@belayline/backstage-plugin-gcp-core-common';
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import {
   AuditLog,
   GcpGitOpsProvider,
   GcpItsmHook,
   replaceFileMutation,
   shadowWrite,
-} from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { createHash } from 'node:crypto';
 import type { ChangeRequest, Stores } from '../database/stores';
 import { UnprocessableError } from './errors';
 import {
   FORGE_TITLE_MAX_LENGTH,
   fitList,
+  FORGE_DESCRIPTION_MAX_LENGTH,
+  inertBlockLengthBound,
+  inertLengthBound,
   ITSM_SUMMARY_MAX_LENGTH,
 } from './forgeText';
 import type { ChangeLedger } from './ledger';
@@ -136,6 +139,12 @@ const ACTION = `${GCP_API_ALLOWLIST_PLUGIN_ID}.change`;
  * (description, title, commit or branch): it is user text, and a forge acts on text whatever its Markdown context
  * (GitLab runs closing patterns on the raw description, and its administrator can widen them), so it stays in the
  * request row and the audit log, behind Backstage's permissions.
+ *
+ * Plain text, no Markdown: gcp-core writes the description inside a `text` code fence (gcp-core-node `gitops/real.ts`,
+ * `describe`), where backticks would show as they are, and where a project id is kept intact only next to a space or
+ * punctuation. The APIs listed are the first ones whose text fits {@link FORGE_DESCRIPTION_MAX_LENGTH} once gcp-core
+ * made it inert ({@link inertBlockLengthBound}), then "and n more": gcp-core never cuts it, and the file change of the
+ * request holds every API.
  */
 export function changeDescription(input: {
   actorEmail: string;
@@ -146,32 +155,52 @@ export function changeDescription(input: {
   branch: string;
   requestPageUrl?: string;
 }) {
-  const list = (services: readonly string[]) =>
-    services.map(s => `- \`${s}\``).join('\n');
   const where = input.requestPageUrl
     ? `${input.requestPageUrl}?project=${encodeURIComponent(input.projectId)}`
     : undefined;
-  return [
-    `Requested by ${input.actorEmail} from Backstage (${GCP_API_ALLOWLIST_PLUGIN_ID}).`,
-    `Project: \`${input.projectId}\`${
-      // The environment comes from the project resolver (labels, configuration): shown only when it is a plain name.
-      input.environment && /^[\w.-]+$/.test(input.environment)
-        ? ` (environment \`${input.environment}\`)`
-        : ''
-    }`,
-    input.apisToEnable.length > 0
-      ? `APIs to enable:\n\n${list(input.apisToEnable)}`
-      : '',
-    input.apisToDisable.length > 0
-      ? `APIs to disable:\n\n${list(input.apisToDisable)}`
-      : '',
-    `Request branch: \`${input.branch}\``,
-    where
-      ? `The requester's reason is recorded with the request in Backstage: ${where}`
-      : "The requester's reason is recorded with the request in Backstage (history of the project).",
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  const total = input.apisToEnable.length + input.apisToDisable.length;
+  const build = (shown: number) => {
+    let left = shown;
+    const section = (label: string, services: readonly string[]) => {
+      if (services.length === 0) return '';
+      const listed = services.slice(0, Math.max(0, left));
+      left -= listed.length;
+      const more = services.length - listed.length;
+      return [
+        `${label}:`,
+        '',
+        ...listed.map(s => `- ${s}`),
+        ...(more > 0
+          ? [
+              `- and ${more} more (the file change of this request lists every API)`,
+            ]
+          : []),
+      ].join('\n');
+    };
+    return [
+      `Requested by ${input.actorEmail} from Backstage (${GCP_API_ALLOWLIST_PLUGIN_ID}).`,
+      `Project: ${input.projectId}${
+        // The environment comes from the project resolver (labels, configuration): shown only when it is a plain name.
+        input.environment && /^[\w.-]+$/.test(input.environment)
+          ? ` (environment ${input.environment})`
+          : ''
+      }`,
+      section('APIs to enable', input.apisToEnable),
+      section('APIs to disable', input.apisToDisable),
+      `Request branch: ${input.branch}`,
+      where
+        ? `The requester's reason is recorded with the request in Backstage: ${where}`
+        : "The requester's reason is recorded with the request in Backstage (history of the project).",
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  };
+  for (let shown = total; shown > 0; shown--) {
+    const text = build(shown);
+    if (inertBlockLengthBound(text) <= FORGE_DESCRIPTION_MAX_LENGTH)
+      return text;
+  }
+  return build(0);
 }
 
 /** Longest diff, in characters, that a shadow-mode audit entry keeps. */
@@ -493,8 +522,8 @@ export function createChangeSubmitter(options: {
     const branchFor = (attempt: number) =>
       attempt === 1 ? baseBranch : `${baseBranch}-${attempt}`;
     let branch = branchFor(firstAttempt);
-    // Title, commit subject and ITSM summary are capped (forgeText): the description and the ITSM details keep the
-    // full list.
+    // Title, commit subject and ITSM summary are capped (forgeText) at their length once gcp-core made them inert; the
+    // description lists what fits there, the ITSM details and the file change every API.
     const changed = [
       ...diff.apisToEnable.map(s => `+${s}`),
       ...diff.apisToDisable.map(s => `-${s}`),
@@ -503,8 +532,14 @@ export function createChangeSubmitter(options: {
       `API allowlist: ${projectId}: ${diff.summary}`,
       changed,
       FORGE_TITLE_MAX_LENGTH,
+      inertLengthBound,
     );
-    const summary = fitList(diff.summary, changed, ITSM_SUMMARY_MAX_LENGTH);
+    const summary = fitList(
+      diff.summary,
+      changed,
+      ITSM_SUMMARY_MAX_LENGTH,
+      inertLengthBound,
+    );
     // shadowWrite's audit entry is held back and written in the transaction of the row it describes.
     const held = holdAudit();
     let written;
@@ -550,6 +585,8 @@ export function createChangeSubmitter(options: {
               commitMessage: title,
               mutations: [replaceFileMutation(path, after)],
               actorEmail: user.email,
+              // Checked by gcp-core, then kept intact in the title and description.
+              projectId,
             };
           }),
       });
@@ -589,7 +626,8 @@ export function createChangeSubmitter(options: {
       return { request: { ...row, branch, decisionReason }, diff };
     }
 
-    const mrUrl = written.result.changeRequest?.url;
+    // gcp-core gives '' when the provider's link is not an https URL it keeps (safeLink): no link then.
+    const mrUrl = written.result.changeRequest?.url || undefined;
     const mrId = written.result.changeRequest?.id;
     let row: ChangeRequest;
     try {

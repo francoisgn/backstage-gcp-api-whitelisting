@@ -11,7 +11,7 @@ import {
   HistoryResponse,
   ProjectApisResponse,
   ProjectsResponse,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 
 /**
  * Client of the REST v1 API of the backend (`/api/gcp-api-allowlist/v1`, spec §6.2).

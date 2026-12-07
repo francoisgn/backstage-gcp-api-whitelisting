@@ -1,7 +1,7 @@
 import {
   AuditLog,
   createDatabaseAuditLog,
-} from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import type { Knex } from 'knex';
 import { createStores } from '../database/stores';
 import type { ChangeStore } from './submitChanges';

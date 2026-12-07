@@ -1,4 +1,4 @@
-import type { GcpProjectAccessResolver } from '@belayline/backstage-plugin-gcp-core-node';
+import type { GcpProjectAccessResolver } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import type { CatalogSnapshot } from '../catalog/catalogSync';
 
 export type DatabaseCheck = 'ok' | 'unreachable';

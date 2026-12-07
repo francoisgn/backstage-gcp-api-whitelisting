@@ -2,9 +2,9 @@ import {
   createSimulatedProjectAccessResolver,
   createSimulatedServiceUsageClient,
   ServiceUsageClient,
-} from '@belayline/backstage-plugin-gcp-core-node';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
-import { LoadedCatalog } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import { LoadedCatalog } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import { testCatalog } from '../database/testFixtures';
 import { createProjectApiReader } from './projectApis';
 

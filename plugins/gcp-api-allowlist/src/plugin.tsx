@@ -15,7 +15,7 @@ import {
 import {
   GCP_API_ALLOWLIST_PAGE_PATH,
   GCP_API_ALLOWLIST_PLUGIN_ID,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
   GcpApiAllowlistClient,
   gcpApiAllowlistApiRef,

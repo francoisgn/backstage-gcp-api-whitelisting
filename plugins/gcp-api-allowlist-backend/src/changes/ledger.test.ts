@@ -1,4 +1,4 @@
-import { createInMemoryAuditLog } from '@belayline/backstage-plugin-gcp-core-node';
+import { createInMemoryAuditLog } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import type { Knex } from 'knex';
 import { AUDIT_LOG_TABLE, migrateDatabase } from '../database/migrations';
 import {

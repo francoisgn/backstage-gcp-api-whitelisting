@@ -1,4 +1,4 @@
-import type { GcpGitOpsProvider } from '@belayline/backstage-plugin-gcp-core-node';
+import type { GcpGitOpsProvider } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import fs from 'node:fs/promises';
 
 /** Where the catalog text comes from (`gcpApiAllowlist.catalog.source`). */

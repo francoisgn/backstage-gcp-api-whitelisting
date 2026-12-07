@@ -1,9 +1,9 @@
 import {
   ExceptionRequest,
   GCP_API_ALLOWLIST_PLUGIN_ID,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
-import type { AuditLog } from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import type { AuditLog } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import type { ChangeRequest } from '../database/stores';
 import type { ProjectApiReader, UserScope } from '../projects/projectApis';
 import type { ChangeLedger } from './ledger';

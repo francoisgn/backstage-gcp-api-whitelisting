@@ -7,15 +7,15 @@ import {
   GCP_API_ALLOWLIST_CONFIG_ROOT,
   GCP_API_ALLOWLIST_PLUGIN_ID,
   gcpApiAllowlistPermissions,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
   BUILT_IN_PATCHER_IDS,
   BuiltInPatcherId,
   createBuiltInPatcher,
   GcpApiGitOpsPatcher,
   gcpApiGitOpsPatcherExtensionPoint,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-node';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-node';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import {
   createDatabaseAuditLog,
   createDatabaseTelemetryRecorder,
@@ -25,7 +25,7 @@ import {
   ensureTelemetryTable,
   gcpCoreServiceRef,
   withAdvisoryLock,
-} from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { Router } from 'express';
 import type { Knex } from 'knex';
 import { CatalogSnapshot, createCatalogSync } from './catalog/catalogSync';

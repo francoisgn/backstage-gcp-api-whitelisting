@@ -4,7 +4,7 @@ import {
   ExceptionSubmitResponse,
   MAX_REASON_LENGTH,
   MergedApiRow,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
 import { Dialog, ErrorPanel } from './shared';
 

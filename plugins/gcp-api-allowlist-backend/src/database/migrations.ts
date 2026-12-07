@@ -1,4 +1,4 @@
-import { ensureAuditLogTable } from '@belayline/backstage-plugin-gcp-core-node';
+import { ensureAuditLogTable } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import type { Knex } from 'knex';
 
 // Schema of spec §6.1 plus the catalog sync state and the job runs (SUITE.md §5 "Jobs"). Migrations are code, not

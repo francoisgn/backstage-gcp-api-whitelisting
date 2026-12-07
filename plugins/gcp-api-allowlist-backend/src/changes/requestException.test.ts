@@ -2,8 +2,8 @@ import {
   createInMemoryAuditLog,
   createSimulatedProjectAccessResolver,
   createSimulatedServiceUsageClient,
-} from '@belayline/backstage-plugin-gcp-core-node';
-import type { AuditEntry } from '@belayline/backstage-plugin-gcp-core-common';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
+import type { AuditEntry } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { testCatalog } from '../database/testFixtures';
 import { createProjectApiReader } from '../projects/projectApis';
 import { createMemoryLedger } from './ledger';

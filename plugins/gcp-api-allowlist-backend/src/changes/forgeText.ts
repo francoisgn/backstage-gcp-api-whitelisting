@@ -1,4 +1,4 @@
-import { GCP_API_ALLOWLIST_PLUGIN_ID } from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+import { GCP_API_ALLOWLIST_PLUGIN_ID } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 
 /**
  * Length limits of the texts this plugin sends to a provider, and the one helper that keeps a text under them. A
@@ -22,12 +22,53 @@ export const FORGE_BRANCH_MAX_LENGTH = 200;
 export const MAX_BRANCH_PREFIX_LENGTH = 100;
 
 /**
- * ITSM summary: gcp-core keeps the first 250 characters of `[<plugin>] <project id>: <summary>` (gcp-core-node
- * `itsm/real.ts`, commit 883d292 pinned here), so the summary gets what is left after the plugin id and a 30-character
- * project id.
+ * Merge or pull request description: gcp-core fences the description and keeps at most 8000 characters of the fenced
+ * block, cutting the rest with a `(truncated)` marker (gcp-core-node `gitops/real.ts:55`, `describe`, at commit
+ * e679b25 pinned here).
+ */
+export const FORGE_DESCRIPTION_MAX_LENGTH = 8000;
+
+/**
+ * ITSM summary: gcp-core keeps the first 250 characters of `[<plugin>] <project id>: <summary>`, and writes a project
+ * id shaped like a tracker reference with a zero-width space after its `-` (gcp-core-node `itsm/real.ts:51-54` and
+ * `helpers/trustedFields.ts:49`, `writtenProjectId`, at commit e679b25), so the summary gets what is left after the
+ * plugin id and a 31-character project id.
  */
 export const ITSM_SUMMARY_MAX_LENGTH =
-  250 - `[${GCP_API_ALLOWLIST_PLUGIN_ID}] `.length - 32;
+  250 - `[${GCP_API_ALLOWLIST_PLUGIN_ID}] `.length - 33;
+
+/**
+ * An upper bound of the length of `text` once gcp-core has made it inert (gcp-core-node `helpers/inertText.ts` at
+ * commit e679b25, `inertLine` for titles). gcp-core brings the text to NFKC, then inserts zero-width spaces: at most one
+ * before a digit, one at the start of a line, one inside a word (closing keyword, draft marker, `skip-checks`), one
+ * next to `@ # ! & $ % { | :`, three next to `[`. Counting every place where a rule could fire, fired or not, gives the
+ * bound: a text whose bound fits a limit is never cut by gcp-core.
+ */
+export function inertLengthBound(text: string): number {
+  const plain = text.normalize('NFKC');
+  const count = (pattern: RegExp) => plain.match(pattern)?.length ?? 0;
+  return (
+    plain.length +
+    count(/\d/g) +
+    count(/\n/g) +
+    1 +
+    count(/\w+/g) +
+    count(/[@#!&$%{|:]/g) +
+    3 * count(/\[/g)
+  );
+}
+
+/**
+ * {@link inertLengthBound} of a description, plus the fence gcp-core puts around it (`inertBlock`): on each side one
+ * backtick more than the longest backtick run inside, at least three, then `text` and two newlines.
+ */
+export function inertBlockLengthBound(text: string): number {
+  const ticks = text.normalize('NFKC').match(/`+/g) ?? [];
+  const longest = Math.max(0, ...ticks.map(run => run.length));
+  return (
+    inertLengthBound(text) + 2 * Math.max(3, longest + 1) + 'text'.length + 2
+  );
+}
 
 /** `text` if it fits in `max` characters, else its start and an ellipsis, `max` characters in all. */
 export function capLine(text: string, max: number): string {
@@ -35,22 +76,27 @@ export function capLine(text: string, max: number): string {
 }
 
 /**
- * `<head> (<item>, <item>)` in at most `max` characters: every item when they fit, else the first ones and
- * "and n more", else the head alone (it carries the counts), else the head cut by {@link capLine}. The full list goes
- * where there is room (the merge request description, the ITSM details).
+ * `<head> (<item>, <item>)` whose `measure` (default: its length; {@link inertLengthBound} for a text gcp-core makes
+ * inert) is at most `max`: every item when they fit, else the first ones and "and n more", else the head alone (it
+ * carries the counts), else the head cut by {@link capLine}. The longer lists go in the merge request description
+ * (also fitted, {@link FORGE_DESCRIPTION_MAX_LENGTH}) and the ITSM details.
  */
 export function fitList(
   head: string,
   items: readonly string[],
   max: number,
+  measure: (text: string) => number = text => text.length,
 ): string {
   const all = items.length > 0 ? `${head} (${items.join(', ')})` : head;
-  if (all.length <= max) return all;
+  if (measure(all) <= max) return all;
   for (let shown = items.length - 1; shown > 0; shown--) {
     const text = `${head} (${items.slice(0, shown).join(', ')} and ${
       items.length - shown
     } more)`;
-    if (text.length <= max) return text;
+    if (measure(text) <= max) return text;
   }
-  return capLine(head, max);
+  if (measure(head) <= max) return head;
+  let cut = Math.min(head.length, max);
+  while (cut > 1 && measure(capLine(head, cut)) > max) cut--;
+  return capLine(head, cut);
 }

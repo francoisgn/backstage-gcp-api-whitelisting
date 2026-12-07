@@ -1,9 +1,9 @@
-import type { TelemetryOrigin } from '@belayline/backstage-plugin-gcp-core-common';
+import type { TelemetryOrigin } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type {
   GcpGitOpsProvider,
   ServiceUsageClient,
   TelemetryRecorder,
-} from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 
 /** The plugin's outbound call telemetry table (SUITE §5: `<prefix>_call_telemetry`, 10-day retention). */
 export const TELEMETRY_TABLE = 'api_call_telemetry';

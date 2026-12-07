@@ -16,12 +16,12 @@ import {
   HistoryItem,
   ProjectApisResponse,
   ProjectsResponse,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
   GcpCoreError,
   toErrorBody,
-} from '@belayline/backstage-plugin-gcp-core-common';
-import type { UserIdentityResolver } from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import type { UserIdentityResolver } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import express, { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import type { CatalogSnapshot } from '../catalog/catalogSync';

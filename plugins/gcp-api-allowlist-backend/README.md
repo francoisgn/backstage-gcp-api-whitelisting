@@ -1,4 +1,4 @@
-# @belayline/backstage-plugin-gcp-api-allowlist-backend
+# @gcp-backstage/backstage-plugin-gcp-api-allowlist-backend
 
 Backend of the GCP API allowlist plugin (New Backend System). Routes under `/api/gcp-api-allowlist/v1`; integration:
 [HOW_TO_INTEGRATE.md](../../HOW_TO_INTEGRATE.md); configuration: [config.d.ts](config.d.ts) and
@@ -40,7 +40,7 @@ cluster (no Docker needed):
 initdb -D /var/tmp/allowlist-pg -U postgres --auth=trust
 pg_ctl -D /var/tmp/allowlist-pg -o "-p 55437 -k /var/tmp/allowlist-pg -h 127.0.0.1" -l /var/tmp/allowlist-pg/log start
 export GCP_API_ALLOWLIST_TEST_PG=postgres://postgres@127.0.0.1:55437/postgres
-yarn workspace @belayline/backstage-plugin-gcp-api-allowlist-backend test
+yarn workspace @gcp-backstage/backstage-plugin-gcp-api-allowlist-backend test
 ```
 
 Without the variable those suites are skipped with a warning, and `scripts/local-check.sh` reports INCOMPLETE.

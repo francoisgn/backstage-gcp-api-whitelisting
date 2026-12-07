@@ -4,7 +4,7 @@
 // New frontend system (packages/app/src/App.tsx): plugins are discovered from the dependencies, or added explicitly.
 // The plugin brings its API client (discovery + fetch) and its page.
 import { createApp } from '@backstage/frontend-defaults';
-import gcpApiAllowlistPlugin from '@belayline/backstage-plugin-gcp-api-allowlist';
+import gcpApiAllowlistPlugin from '@gcp-backstage/backstage-plugin-gcp-api-allowlist';
 
 export default createApp({
   features: [gcpApiAllowlistPlugin],
@@ -12,9 +12,9 @@ export default createApp({
 
 // Legacy frontend system (packages/app/src/App.tsx):
 //
-// import { GcpApiAllowlistPage } from '@belayline/backstage-plugin-gcp-api-allowlist';
+// import { GcpApiAllowlistPage } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist';
 // <Route path="/gcp-api-allowlist" element={<GcpApiAllowlistPage />} />
 // (at another path, set gcpApiAllowlist.pagePath to it, so that merge request descriptions link the page)
 //
 // and in packages/app/src/plugins.ts (or the `plugins` of createApp), so that its API client is registered:
-// export { gcpApiAllowlistLegacyPlugin } from '@belayline/backstage-plugin-gcp-api-allowlist';
+// export { gcpApiAllowlistLegacyPlugin } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist';

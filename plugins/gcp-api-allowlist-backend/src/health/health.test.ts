@@ -1,5 +1,5 @@
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
-import { resolverFromLister } from '@belayline/backstage-plugin-gcp-core-node';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import { resolverFromLister } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import type { CatalogSnapshot } from '../catalog/catalogSync';
 import { createHealthState, healthReport } from './health';
 

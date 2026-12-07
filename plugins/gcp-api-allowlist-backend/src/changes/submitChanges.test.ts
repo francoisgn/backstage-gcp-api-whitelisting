@@ -7,20 +7,25 @@ import {
   createSimulatedServiceUsageClient,
   GcpGitOpsProvider,
   GcpItsmHook,
-} from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import {
   AuditEntry,
   GcpCoreError,
-} from '@belayline/backstage-plugin-gcp-core-common';
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import {
   LoadedCatalog,
   parseCatalog,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
-import { createBuiltInPatcher } from '@belayline/backstage-plugin-gcp-api-allowlist-node';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
+import { createBuiltInPatcher } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-node';
 import { testCatalog } from '../database/testFixtures';
 import { createProjectApiReader } from '../projects/projectApis';
 import { createMemoryLedger } from './ledger';
 import { createMemoryChangeStore } from './memoryChanges';
+import { FORGE_TITLE_MAX_LENGTH } from './forgeText';
+import {
+  gitlabRecorder,
+  postedDescriptionBlock,
+} from './gitlabRecorder.testUtils';
 import { UnprocessableError } from './errors';
 import {
   ChangeLock,
@@ -150,6 +155,8 @@ describe('createChangeSubmitter', () => {
       '"allowed.googleapis.com"',
     );
     expect(request.actorEmail).toBe('dev@example.com');
+    // gcp-core checks it and keeps it intact where it stands in the title and description.
+    expect(request.projectId).toBe(PROJECT_A);
 
     expect(result.request).toMatchObject({
       status: 'MR_OPEN',
@@ -285,6 +292,92 @@ ${many
     expect(event.details).toMatchObject({ apisToEnable: many });
   });
 
+  it('fits a list longer than gcp-core keeps: the forge texts list the first APIs, count the others, and are not cut', async () => {
+    // A project id with digits: gcp-core keeps it intact only when the plugin passes it as `projectId`.
+    const id = 'demo-project-001';
+    const many = Array.from(
+      { length: 150 },
+      (_, i) =>
+        `service-${String(i).padStart(3, '0')}-${'x'.repeat(
+          50,
+        )}.googleapis.com`,
+    );
+    const parsed = parseCatalog(
+      `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
+kind: ApiAllowlistCatalog
+metadata:
+  name: large
+  updatedAt: "2026-12-01"
+apis:
+${many
+  .map(
+    s =>
+      `  - service: ${s}\n    displayName: ${s}\n    category: Examples\n    tier: allowed`,
+  )
+  .join('\n')}
+`,
+    );
+    if (!parsed.ok) throw new Error('invalid large catalog');
+    const gitlab = gitlabRecorder({
+      [`projects/dev/${id}/apis.auto.tfvars`]: TFVARS,
+    });
+    const { submitter } = setup({
+      projectId: id,
+      catalog: parsed.catalog,
+      gitops: gitlab.provider,
+    });
+
+    const result = await submitter.submit(
+      USER,
+      id,
+      { toggles: many.map(service => ({ service, enable: true })) },
+      { mayToggle: true },
+    );
+
+    expect(result.request.status).toBe('MR_OPEN');
+    const mr = gitlab.posted.mergeRequest!;
+    const posted = postedDescriptionBlock(mr.description);
+    expect(posted).not.toContain('(truncated)');
+    // gcp-core breaks a digit run after a letter or `-` with a zero-width space; the project id stays intact.
+    expect(posted).toContain(`Project: ${id} `);
+    const block = posted.replace(/\u200B/g, '');
+    expect(block).toContain(`Project: ${id}`);
+    expect(block).toContain(many[0]);
+    const [, more] = /- and (\d+) more /.exec(block) ?? [];
+    const listed = many.filter(s => block.includes(s)).length;
+    expect(listed + Number(more)).toBe(many.length);
+    // The title gcp-core posts keeps the project id intact and is not cut by gcp-core.
+    expect(mr.title.startsWith(`API allowlist: ${id}: `)).toBe(true);
+    expect(mr.title.length).toBeLessThanOrEqual(FORGE_TITLE_MAX_LENGTH);
+    expect(mr.title).toMatch(/ and \d+ more\)$/);
+    expect(gitlab.posted.commit!.commit_message).toBe(mr.title);
+  });
+
+  it('records no link when gcp-core gives an empty merge request URL (a provider link it would not keep)', async () => {
+    const simulated = createSimulatedGitOpsProvider({
+      files: { [REPO]: { [FILE]: TFVARS } },
+    });
+    const gitops: GcpGitOpsProvider = {
+      ...simulated,
+      openChangeRequest: async input => {
+        const result = await simulated.openChangeRequest(input);
+        return result.changeRequest
+          ? { ...result, changeRequest: { ...result.changeRequest, url: '' } }
+          : result;
+      },
+    };
+    const { submitter, changes, itsm } = setup({ gitops });
+    const result = await submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
+      mayToggle: true,
+    });
+
+    expect(result.request.status).toBe('MR_OPEN');
+    expect(result.request.mrUrl).toBeUndefined();
+    expect(changes.rows[0].mrUrl).toBeUndefined();
+    const events = (itsm as ReturnType<typeof createSimulatedItsmHook>).events;
+    expect(events[0].externalUrl).toBeUndefined();
+  });
+
   it('lists every API in a title that fits', async () => {
     const { submitter, gitops } = setup();
     await submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
@@ -311,7 +404,7 @@ ${many
     it('names a plain environment', () => {
       expect(
         changeDescription({ ...input, environment: 'prod-eu.1' }),
-      ).toContain('Project: `proj-a` (environment `prod-eu.1`)');
+      ).toContain('Project: proj-a (environment prod-eu.1)');
     });
 
     it.each([
@@ -325,7 +418,7 @@ ${many
         ...input,
         ...(environment === undefined ? {} : { environment }),
       });
-      expect(text).toContain('Project: `proj-a`\n');
+      expect(text).toContain('Project: proj-a\n');
       expect(text).not.toContain('environment');
     });
   });
@@ -508,21 +601,24 @@ ${many
     expect(itsm.events).toHaveLength(0);
   });
 
-  it('keeps MR_OPEN and audits a warning when the ITSM hook fails after the MR', async () => {
-    const itsm: GcpItsmHook = {
-      id: 'broken',
-      recordEvent: async () => ({ status: 'failed', error: 'down' }),
-    };
-    const { submitter, audit } = setup({ itsm });
-    const result = await submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
-      mayToggle: true,
-    });
-    expect(result.request.status).toBe('MR_OPEN');
-    expect(result.request.itsmTicketKey).toBeUndefined();
-    expect(audit.entries.map(e => e.action)).toContain(
-      'gcp-api-allowlist.change.itsm_failed',
-    );
-  });
+  it.each(['down', 'INVALID_REQUEST'])(
+    'keeps MR_OPEN and audits a warning when the ITSM hook fails after the MR (%s)',
+    async error => {
+      const itsm: GcpItsmHook = {
+        id: 'broken',
+        recordEvent: async () => ({ status: 'failed', error }),
+      };
+      const { submitter, audit } = setup({ itsm });
+      const result = await submitter.submit(USER, PROJECT_A, ENABLE_ALLOWED, {
+        mayToggle: true,
+      });
+      expect(result.request.status).toBe('MR_OPEN');
+      expect(result.request.itsmTicketKey).toBeUndefined();
+      expect(audit.entries.map(e => e.action)).toContain(
+        'gcp-api-allowlist.change.itsm_failed',
+      );
+    },
+  );
 
   it('refuses the same batch while the first is pending (duplicate-pending)', async () => {
     const { submitter } = setup();

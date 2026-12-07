@@ -3,12 +3,12 @@ import { useApi } from '@backstage/core-plugin-api';
 import type {
   GitOpsTrackingStatus,
   HistoryItem,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
   EmptyState,
   RagStatus,
   StatusChip,
-} from '@belayline/backstage-plugin-gcp-core-react';
+} from '@gcp-backstage/backstage-plugin-gcp-core-react';
 import { gcpApiAllowlistApiRef } from '../api/AllowlistClient';
 import { ErrorPanel, httpsUrl, MUTED } from './shared';
 

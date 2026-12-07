@@ -5,7 +5,7 @@ import {
   gcpApiAllowlistAdminManagePermission,
   gcpApiAllowlistProjectReadPermission,
   gcpApiAllowlistProjectTogglePermission,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 import {
   createInMemoryAuditLog,
   createSimulatedGitOpsProvider,
@@ -15,9 +15,9 @@ import {
   GcpGitOpsProvider,
   SimulatedProject,
   UserIdentityResolver,
-} from '@belayline/backstage-plugin-gcp-core-node';
-import { createBuiltInPatcher } from '@belayline/backstage-plugin-gcp-api-allowlist-node';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
+import { createBuiltInPatcher } from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-node';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import express from 'express';
 import request from 'supertest';
 import {

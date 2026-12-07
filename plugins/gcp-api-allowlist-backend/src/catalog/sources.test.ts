@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createSimulatedGitOpsProvider } from '@belayline/backstage-plugin-gcp-core-node';
+import { createSimulatedGitOpsProvider } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import {
   createGitCatalogSource,
   createLocalCatalogSource,

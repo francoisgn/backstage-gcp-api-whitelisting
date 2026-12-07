@@ -2,7 +2,7 @@ import {
   createInMemoryTelemetryRecorder,
   createSimulatedGitOpsProvider,
   createSimulatedServiceUsageClient,
-} from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { trackGitOps, trackServiceUsage } from './telemetry';
 
 const PROJECT = ['proj', 'tel'].join('-');

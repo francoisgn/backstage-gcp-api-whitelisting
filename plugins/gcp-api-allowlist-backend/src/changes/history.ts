@@ -5,8 +5,8 @@ import {
   isBatchApplied,
   trackChangeRequest,
   TrackedPipelineState,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
-import type { GcpGitOpsProvider } from '@belayline/backstage-plugin-gcp-core-node';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
+import type { GcpGitOpsProvider } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import type {
   ChangeRequest,
   ChangeRequestUpdate,

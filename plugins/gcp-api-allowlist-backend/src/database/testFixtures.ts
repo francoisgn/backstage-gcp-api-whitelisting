@@ -1,7 +1,7 @@
 import {
   LoadedCatalog,
   parseCatalog,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
 
 export const TEST_CATALOG_YAML = `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
 kind: ApiAllowlistCatalog

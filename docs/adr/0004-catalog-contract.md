@@ -16,7 +16,8 @@ spec, received as written on 2026-12-02, has three inconsistencies with the suit
 3. **Schema.** The spec asks for "schema validation" without a published schema.
 
 The domain `backstage.io` belongs to the Backstage project; Kubernetes-style API groups are usually a domain the
-author controls. This project controls no domain; the suite's npm scope is `@belayline` (D4, a proposal).
+author controls. This project controls no domain; the suite's npm scope is `@gcp-backstage` (G4 of 2026-12-06;
+`@belayline` before, D4).
 
 ## Options
 

@@ -2,8 +2,8 @@ import type { Config } from '@backstage/config';
 import {
   GCP_API_ALLOWLIST_CONFIG_ROOT,
   GCP_API_ALLOWLIST_PAGE_PATH,
-} from '@belayline/backstage-plugin-gcp-api-allowlist-common';
-import { configBoolean } from '@belayline/backstage-plugin-gcp-core-common';
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
+import { configBoolean } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { z } from 'zod';
 import { repositoryFromUrl } from './catalog/sources';
 import { MAX_BRANCH_PREFIX_LENGTH } from './changes/forgeText';
