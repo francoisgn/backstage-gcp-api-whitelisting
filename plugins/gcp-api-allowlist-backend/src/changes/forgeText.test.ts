@@ -167,6 +167,68 @@ describe('inertLengthBound', () => {
       );
     }
   });
+
+  /**
+   * gcp-core cuts the input to the cap before NFKC and its rules (helpers/inertText.ts `head`), and turns a lone `\r`
+   * and U+2028/U+2029 into line breaks, where a line shaped `token: …` or `/…` gets a zero-width space.
+   */
+  const hostile = [
+    'e\u0301'.repeat(200),
+    `feat: ${'e\u0301'.repeat(130)}`,
+    'Co-authored-by: a@example.com',
+    'x\r/merge\rKey: v\u2028/close\u2029feat: y\r'.repeat(6),
+    '\r'.repeat(40),
+    '\r/'.repeat(60),
+    '\u2028/'.repeat(60),
+    '\u2029/'.repeat(60),
+  ];
+
+  it('fits hostile titles only when gcp-core does not cut them', async () => {
+    for (const title of hostile.map(text => text.slice(0, 600))) {
+      const { provider, posted } = gitlabRecorder();
+      await provider.openChangeRequest({
+        repository: 'infra/iac',
+        branch: 'probe',
+        title,
+        description: 'd',
+        actorEmail: 'dev@example.com',
+        mutations: [replaceFileMutation('f.txt', 'x')],
+      });
+      const sent = posted.mergeRequest!.title;
+      const fits = inertLengthBound(title) <= FORGE_TITLE_MAX_LENGTH;
+      // A title whose bound fits is never cut by gcp-core.
+      expect({ title, cut: fits && sent.endsWith('…') }).toEqual({
+        title,
+        cut: false,
+      });
+      expect(inertLengthBound(title)).toBeGreaterThanOrEqual(sent.length);
+    }
+  });
+
+  it('fits hostile descriptions only when gcp-core does not cut them', async () => {
+    for (const piece of hostile) {
+      for (const description of [piece, piece.repeat(40)]) {
+        const { provider, posted } = gitlabRecorder();
+        await provider.openChangeRequest({
+          repository: 'infra/iac',
+          branch: 'probe',
+          title: 'probe',
+          description,
+          actorEmail: 'dev@example.com',
+          mutations: [replaceFileMutation('f.txt', 'x')],
+        });
+        const block = postedDescriptionBlock(posted.mergeRequest!.description);
+        const bound = inertBlockLengthBound(description);
+        const fits = bound <= FORGE_DESCRIPTION_MAX_LENGTH;
+        // A description whose bound fits is never cut by gcp-core.
+        expect({
+          description,
+          cut: fits && block.includes('(truncated)'),
+        }).toEqual({ description, cut: false });
+        expect(bound).toBeGreaterThanOrEqual(block.length);
+      }
+    }
+  });
 });
 
 describe('capLine', () => {

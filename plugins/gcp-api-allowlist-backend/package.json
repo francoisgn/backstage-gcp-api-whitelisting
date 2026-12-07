@@ -44,8 +44,8 @@
     "@backstage/plugin-permission-common": "^0.9.13",
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist-common": "workspace:^",
     "@gcp-backstage/backstage-plugin-gcp-api-allowlist-node": "workspace:^",
-    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=e679b25a4cf0d59b6817dd066b7e7ac22e3ce9fb",
-    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=e679b25a4cf0d59b6817dd066b7e7ac22e3ce9fb",
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=f2e5d2c9aaaef9678cc0db8e0910acda3bbb40c4",
+    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=f2e5d2c9aaaef9678cc0db8e0910acda3bbb40c4",
     "express": "^4.22.1",
     "knex": "^3.0.0",
     "zod": "^4.6.7"

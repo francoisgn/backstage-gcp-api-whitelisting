@@ -24,14 +24,14 @@ export const MAX_BRANCH_PREFIX_LENGTH = 100;
 /**
  * Merge or pull request description: gcp-core fences the description and keeps at most 8000 characters of the fenced
  * block, cutting the rest with a `(truncated)` marker (gcp-core-node `gitops/real.ts:55`, `describe`, at commit
- * e679b25 pinned here).
+ * f2e5d2c pinned here).
  */
 export const FORGE_DESCRIPTION_MAX_LENGTH = 8000;
 
 /**
  * ITSM summary: gcp-core keeps the first 250 characters of `[<plugin>] <project id>: <summary>`, and writes a project
  * id shaped like a tracker reference with a zero-width space after its `-` (gcp-core-node `itsm/real.ts:51-54` and
- * `helpers/trustedFields.ts:49`, `writtenProjectId`, at commit e679b25), so the summary gets what is left after the
+ * `helpers/trustedFields.ts:49`, `writtenProjectId`, at commit f2e5d2c), so the summary gets what is left after the
  * plugin id and a 31-character project id.
  */
 export const ITSM_SUMMARY_MAX_LENGTH =
@@ -39,23 +39,28 @@ export const ITSM_SUMMARY_MAX_LENGTH =
 
 /**
  * An upper bound of the length of `text` once gcp-core has made it inert (gcp-core-node `helpers/inertText.ts` at
- * commit e679b25, `inertLine` for titles). gcp-core brings the text to NFKC, then inserts zero-width spaces: at most one
- * before a digit, one at the start of a line, one inside a word (closing keyword, draft marker, `skip-checks`), one
- * next to `@ # ! & $ % { | :`, three next to `[`. Counting every place where a rule could fire, fired or not, gives the
- * bound: a text whose bound fits a limit is never cut by gcp-core.
+ * commit f2e5d2c, `inertLine` for titles, `inertBlock` for descriptions). gcp-core first cuts the input to the cap
+ * (`head`, before any rule), so the bound is never below the length of the text as given: NFKC can shrink a text
+ * (`e` and a combining acute accent become `é`), and a text whose NFKC form fits could still be cut. Then gcp-core
+ * brings the text to NFKC, turns CRLF, a lone CR and U+2028/U+2029 into line breaks, and inserts zero-width spaces: at
+ * most one before a digit, one at the start of a line (a quick action `/…`, or a git trailer shape `token: …`, the
+ * first line included, since gcp-core sets `trailers: true` on titles, descriptions and commit messages), one inside
+ * a word (closing keyword, draft marker, `skip-checks`), one next to `@ # ! & $ % { | :`, three next to `[`. Counting
+ * every place where a rule could fire, fired or not, gives the bound: a text whose bound fits a limit is never cut by
+ * gcp-core.
  */
 export function inertLengthBound(text: string): number {
   const plain = text.normalize('NFKC');
   const count = (pattern: RegExp) => plain.match(pattern)?.length ?? 0;
-  return (
+  const inert =
     plain.length +
     count(/\d/g) +
-    count(/\n/g) +
+    count(/\r\n?|[\n\u2028\u2029]/g) +
     1 +
     count(/\w+/g) +
     count(/[@#!&$%{|:]/g) +
-    3 * count(/\[/g)
-  );
+    3 * count(/\[/g);
+  return Math.max(text.length, inert);
 }
 
 /**
