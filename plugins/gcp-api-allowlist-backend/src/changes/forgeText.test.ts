@@ -182,6 +182,8 @@ describe('inertLengthBound', () => {
     '\r/'.repeat(60),
     '\u2028/'.repeat(60),
     '\u2029/'.repeat(60),
+    // A digit after a letter gets a zero-width space: the digit term of the bound.
+    'a1b2c3',
   ];
 
   it('fits hostile titles only when gcp-core does not cut them', async () => {
@@ -229,6 +231,78 @@ describe('inertLengthBound', () => {
         expect(bound).toBeGreaterThanOrEqual(block.length);
       }
     }
+  });
+});
+
+describe('inertBlockLengthBound', () => {
+  /** What gcp-core drops before it sizes its fence: C0 and C1 controls but tab, LF and CR, DEL, bidi controls, BOM. */
+  const stripped = [
+    '\u0000',
+    '\u0001',
+    '\u001F',
+    '\u007F',
+    '\u0080',
+    '\u0085',
+    '\u009F',
+    '\u202A',
+    '\u202E',
+    '\u2066',
+    '\u2069',
+    '\u200E',
+    '\u200F',
+    '\u061C',
+    '\uFEFF',
+  ];
+
+  it('measures the longest backtick run as gcp-core sees it, once the characters it drops are gone', async () => {
+    const descriptions = [
+      ...stripped.map(c => `${'`'.repeat(8)}${c}${'`'.repeat(8)}`),
+      `${'`'.repeat(10)}${stripped.join('')}${'`'.repeat(10)}`,
+      // Runs longer than gcp-core keeps (it breaks them with a zero-width space every 15 backticks).
+      '`'.repeat(40),
+      `${'`'.repeat(20)}\u0001${'`'.repeat(20)}`,
+    ];
+    for (const description of descriptions) {
+      const { provider, posted } = gitlabRecorder();
+      await provider.openChangeRequest({
+        repository: 'infra/iac',
+        branch: 'probe',
+        title: 'probe',
+        description,
+        actorEmail: 'dev@example.com',
+        mutations: [replaceFileMutation('f.txt', 'x')],
+      });
+      const block = postedDescriptionBlock(posted.mergeRequest!.description);
+      expect({
+        description,
+        short: inertBlockLengthBound(description) < block.length,
+      }).toEqual({
+        description,
+        short: false,
+      });
+    }
+  });
+
+  it('keeps a description that fits from being cut when a dropped character joins two runs', async () => {
+    const description = `${'x'.repeat(7957)}${'`'.repeat(8)}\u0001${'`'.repeat(
+      8,
+    )}`;
+    const { provider, posted } = gitlabRecorder();
+    await provider.openChangeRequest({
+      repository: 'infra/iac',
+      branch: 'probe',
+      title: 'probe',
+      description,
+      actorEmail: 'dev@example.com',
+      mutations: [replaceFileMutation('f.txt', 'x')],
+    });
+    const cut = postedDescriptionBlock(
+      posted.mergeRequest!.description,
+    ).includes('(truncated)');
+    expect(cut).toBe(true);
+    expect(inertBlockLengthBound(description)).toBeGreaterThan(
+      FORGE_DESCRIPTION_MAX_LENGTH,
+    );
   });
 });
 

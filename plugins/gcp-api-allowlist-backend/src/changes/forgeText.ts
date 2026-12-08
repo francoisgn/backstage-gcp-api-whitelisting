@@ -74,11 +74,25 @@ export function inertLengthBound(text: string): number {
 }
 
 /**
+ * What gcp-core drops from a text before it fences it (gcp-core-node `helpers/inertText.ts`, `stripControls`, at
+ * commit 11f268d): C0 controls but tab, LF and CR, DEL, C1 controls (NEL included), the bidirectional controls and
+ * U+FEFF. Two backtick runs around such a character become one run.
+ */
+/* eslint-disable no-control-regex -- the control characters are the point of this pattern. */
+const DROPPED_BEFORE_FENCE =
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C\uFEFF]/g;
+/* eslint-enable no-control-regex */
+
+/**
  * {@link inertLengthBound} of a description, plus the fence gcp-core puts around it (`inertBlock`): on each side one
- * backtick more than the longest backtick run inside, at least three, then `text` and two newlines.
+ * backtick more than the longest backtick run inside, at least three, then `text` and two newlines. The longest run is
+ * measured as gcp-core sees it, once NFKC is applied and the characters it drops are gone. gcp-core breaks a run longer
+ * than 15 backticks with a zero-width space every 15, so its fence is never longer than 16; a run of `n` backticks adds
+ * at most `n / 15` characters, which the fence counted here, `n + 1` on each side, covers.
  */
 export function inertBlockLengthBound(text: string): number {
-  const ticks = text.normalize('NFKC').match(/`+/g) ?? [];
+  const ticks =
+    text.normalize('NFKC').replace(DROPPED_BEFORE_FENCE, '').match(/`+/g) ?? [];
   const longest = Math.max(0, ...ticks.map(run => run.length));
   return (
     inertLengthBound(text) + 2 * Math.max(3, longest + 1) + 'text'.length + 2
