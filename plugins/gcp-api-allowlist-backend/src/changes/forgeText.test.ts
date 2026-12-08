@@ -304,6 +304,84 @@ describe('inertBlockLengthBound', () => {
       FORGE_DESCRIPTION_MAX_LENGTH,
     );
   });
+
+  /** The block gcp-core's real GitLab provider posts for `description`, and whether it was cut. */
+  const postedBlock = async (description: string) => {
+    const { provider, posted } = gitlabRecorder();
+    await provider.openChangeRequest({
+      repository: 'infra/iac',
+      branch: 'probe',
+      title: 'probe',
+      description,
+      actorEmail: 'dev@example.com',
+      mutations: [replaceFileMutation('f.txt', 'x')],
+    });
+    const block = postedDescriptionBlock(posted.mergeRequest!.description);
+    return { block, cut: block.includes('(truncated)') };
+  };
+
+  it('counts the zero-width space gcp-core puts every 15 backticks in every long run, not only the longest', async () => {
+    // 468 runs of 16 backticks: 7956 characters, and one zero-width space per run once gcp-core has broken them.
+    const description = `${'`'.repeat(16)} `.repeat(468);
+    const { cut } = await postedBlock(description);
+    const bound = inertBlockLengthBound(description);
+    expect({ fits: bound <= FORGE_DESCRIPTION_MAX_LENGTH, cut }).not.toEqual({
+      fits: true,
+      cut: true,
+    });
+    expect(bound).toBeGreaterThan(FORGE_DESCRIPTION_MAX_LENGTH);
+    // Fewer runs, not cut: the bound covers the block gcp-core posts.
+    const short = `${'`'.repeat(16)} `.repeat(40);
+    const posted = await postedBlock(short);
+    expect(posted.cut).toBe(false);
+    expect(inertBlockLengthBound(short)).toBeGreaterThanOrEqual(
+      posted.block.length,
+    );
+  });
+
+  it('is never below the block gcp-core posts for random backtick-heavy descriptions, and never fits a cut one', async () => {
+    // Mostly runs and spaces, so the other terms of the bound leave little slack.
+    const pieces = [
+      'x',
+      '\n',
+      '\u0001',
+      '﻿',
+      '‮',
+      '｀', // fullwidth grave accent: a backtick once NFKC is applied
+      '#1',
+      '/x',
+    ];
+    let seed = 7;
+    // The high bits of a linear congruential generator (its low bits have short periods).
+    const next = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return Math.floor(seed / 65536);
+    };
+    for (let n = 0; n < 150; n++) {
+      // Long texts (up to about 8100 characters) reach gcp-core's cap; short ones are posted whole.
+      const target = n % 2 === 0 ? 7000 + (next() % 1100) : 20 + (next() % 600);
+      let description = '';
+      while (description.length < target) {
+        if (next() % 2 === 0) description += '`'.repeat(1 + (next() % 40));
+        else if (next() % 5 === 0)
+          description += pieces[next() % pieces.length];
+        else description += ' ';
+      }
+      const { block, cut } = await postedBlock(description);
+      const bound = inertBlockLengthBound(description);
+      expect({
+        description: description.length,
+        n,
+        short: !cut && bound < block.length,
+        fitsButCut: cut && bound <= FORGE_DESCRIPTION_MAX_LENGTH,
+      }).toEqual({
+        description: description.length,
+        n,
+        short: false,
+        fitsButCut: false,
+      });
+    }
+  });
 });
 
 describe('ITSM summary limit', () => {

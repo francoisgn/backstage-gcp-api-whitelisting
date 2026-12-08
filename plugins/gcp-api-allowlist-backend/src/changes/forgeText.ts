@@ -84,18 +84,26 @@ const DROPPED_BEFORE_FENCE =
 /* eslint-enable no-control-regex */
 
 /**
- * {@link inertLengthBound} of a description, plus the fence gcp-core puts around it (`inertBlock`): on each side one
- * backtick more than the longest backtick run inside, at least three, then `text` and two newlines. The longest run is
- * measured as gcp-core sees it, once NFKC is applied and the characters it drops are gone. gcp-core breaks a run longer
- * than 15 backticks with a zero-width space every 15, so its fence is never longer than 16; a run of `n` backticks adds
- * at most `n / 15` characters, which the fence counted here, `n + 1` on each side, covers.
+ * {@link inertLengthBound} of a description, plus what gcp-core's `inertBlock` adds (gcp-core-node
+ * `helpers/inertText.ts:203-211` at commit 11f268d): a zero-width space after every 15 backticks followed by another,
+ * in every run (line 206, `/`{15}(?=`)/g`), then on each side a fence of one backtick more than the longest run left,
+ * at least three, then `text` and two newlines. Runs are measured as gcp-core sees them, once NFKC is applied and the
+ * characters it drops are gone (two runs around a dropped character become one). The zero-width spaces are counted
+ * over all the runs of that text; the rules gcp-core applies before (`neutralise`) only insert characters, which can
+ * split a run, never join two, so they never add a break. Once broken, no run is longer than 15, so the fence counted
+ * here, the longest run (at most 15) plus one, is never shorter than gcp-core's.
  */
 export function inertBlockLengthBound(text: string): number {
-  const ticks =
-    text.normalize('NFKC').replace(DROPPED_BEFORE_FENCE, '').match(/`+/g) ?? [];
+  const seen = text.normalize('NFKC').replace(DROPPED_BEFORE_FENCE, '');
+  const ticks = seen.match(/`+/g) ?? [];
   const longest = Math.max(0, ...ticks.map(run => run.length));
+  const breaks = seen.match(/`{15}(?=`)/g)?.length ?? 0;
   return (
-    inertLengthBound(text) + 2 * Math.max(3, longest + 1) + 'text'.length + 2
+    inertLengthBound(text) +
+    breaks +
+    2 * Math.max(3, Math.min(longest, 15) + 1) +
+    'text'.length +
+    2
   );
 }
 
