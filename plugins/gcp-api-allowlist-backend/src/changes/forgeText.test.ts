@@ -341,6 +341,7 @@ describe('ITSM summary limit', () => {
             actorEmail: 'dev@example.com',
             projectId: id,
             summary,
+            details: {},
           });
           const title = posted.issue!.title;
           expect({ id, summary, cut: title.endsWith('…') }).toEqual({
