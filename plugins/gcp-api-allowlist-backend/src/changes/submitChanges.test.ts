@@ -23,6 +23,7 @@ import { createMemoryLedger } from './ledger';
 import { createMemoryChangeStore } from './memoryChanges';
 import { FORGE_TITLE_MAX_LENGTH } from './forgeText';
 import {
+  gitlabIssueRecorder,
   gitlabRecorder,
   postedDescriptionBlock,
 } from './gitlabRecorder.testUtils';
@@ -351,6 +352,65 @@ ${many
     expect(mr.title.length).toBeLessThanOrEqual(FORGE_TITLE_MAX_LENGTH);
     expect(mr.title).toMatch(/ and \d+ more\)$/);
     expect(gitlab.posted.commit!.commit_message).toBe(mr.title);
+  });
+
+  it('fits the title and the ITSM summary by their inert length: digit-heavy names that fit by length are not cut by gcp-core', async () => {
+    // Every digit after a letter gets a zero-width space from gcp-core, and this project id gets six (`gh-<digits>`).
+    const id = 'gh-1-gh-2-gh-3-gh-4-gh-5-gh-67';
+    const many = Array.from(
+      { length: 40 },
+      (_, i) =>
+        `a1b2c3d4e5f6g7h8i9-${String(i).padStart(2, '0')}.googleapis.com`,
+    );
+    const parsed = parseCatalog(
+      `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
+kind: ApiAllowlistCatalog
+metadata:
+  name: digits
+  updatedAt: "2026-12-01"
+apis:
+${many
+  .map(
+    s =>
+      `  - service: ${s}\n    displayName: ${s}\n    category: Examples\n    tier: allowed`,
+  )
+  .join('\n')}
+`,
+    );
+    if (!parsed.ok) throw new Error('invalid digit catalog');
+    const gitlab = gitlabRecorder({
+      [`projects/dev/${id}/apis.auto.tfvars`]: TFVARS,
+    });
+    const tickets = gitlabIssueRecorder();
+    const { submitter } = setup({
+      projectId: id,
+      catalog: parsed.catalog,
+      gitops: gitlab.provider,
+      itsm: tickets.hook,
+    });
+
+    const result = await submitter.submit(
+      USER,
+      id,
+      { toggles: many.map(service => ({ service, enable: true })) },
+      { mayToggle: true },
+    );
+
+    expect(result.request.status).toBe('MR_OPEN');
+    const plain = (text: string) => text.replace(/\u200B/g, '');
+    const title = gitlab.posted.mergeRequest!.title;
+    expect(title.endsWith('…')).toBe(false);
+    expect(title.length).toBeLessThanOrEqual(FORGE_TITLE_MAX_LENGTH);
+    expect(plain(title)).toMatch(
+      new RegExp(`^API allowlist: ${id}: \\+40 / -0 \\(.* and \\d+ more\\)$`),
+    );
+    const ticket = tickets.posted.issue!.title;
+    expect(ticket.endsWith('…')).toBe(false);
+    expect(plain(ticket)).toMatch(
+      new RegExp(
+        `^\\[gcp-api-allowlist\\] ${id}: \\+40 / -0 \\(.* and \\d+ more\\)$`,
+      ),
+    );
   });
 
   it('records no link when gcp-core gives an empty merge request URL (a provider link it would not keep)', async () => {
