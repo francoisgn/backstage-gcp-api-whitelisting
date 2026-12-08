@@ -1,5 +1,6 @@
 import {
   createGitlabGitOpsProvider,
+  createGitlabIssueItsmHook,
   FetchLike,
 } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 
@@ -62,4 +63,37 @@ export function gitlabRecorder(files: Record<string, string> = {}) {
 /** The fenced block gcp-core posts for the plugin's description, without the `Requested by:` line it appends. */
 export function postedDescriptionBlock(description: string): string {
   return description.slice(0, description.lastIndexOf('\n\nRequested by: '));
+}
+
+/**
+ * Test helper: gcp-core's real GitLab issue ITSM hook on a fake GitLab, so a test reads the ticket title gcp-core
+ * actually posts (`[<plugin>] <project id>: <summary>`, after its trusted-value breaks, inert-text rules and cap).
+ * `referencePrefixes` is gcp-core's `gcpCore.referencePrefixes` setting.
+ */
+export function gitlabIssueRecorder(referencePrefixes: string[] = []) {
+  const posted: { issue?: { title: string; description: string } } = {};
+  const fetch: FetchLike = async (u, init) => {
+    const ok =
+      init.method === 'POST' && new URL(u).pathname.endsWith('/issues');
+    if (ok) posted.issue = init.body ? JSON.parse(init.body) : undefined;
+    return {
+      status: ok ? 201 : 404,
+      ok,
+      text: async () =>
+        ok
+          ? JSON.stringify({
+              iid: 1,
+              web_url: 'https://gitlab.example.com/ops/tickets/-/issues/1',
+            })
+          : '',
+    };
+  };
+  const hook = createGitlabIssueItsmHook({
+    baseUrl: 'https://gitlab.example.com',
+    project: 'ops/tickets',
+    token: 'test-token',
+    referencePrefixes,
+    fetch,
+  });
+  return { hook, posted };
 }

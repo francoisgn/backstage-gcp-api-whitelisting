@@ -7,10 +7,11 @@ import {
   FORGE_TITLE_MAX_LENGTH,
   inertBlockLengthBound,
   inertLengthBound,
-  ITSM_SUMMARY_MAX_LENGTH,
+  itsmSummaryMaxLength,
   MAX_BRANCH_PREFIX_LENGTH,
 } from './forgeText';
 import {
+  gitlabIssueRecorder,
   gitlabRecorder,
   postedDescriptionBlock,
 } from './gitlabRecorder.testUtils';
@@ -231,6 +232,57 @@ describe('inertLengthBound', () => {
   });
 });
 
+describe('ITSM summary limit', () => {
+  /** Valid project ids (route pattern) that gcp-core may write with zero-width spaces, by its reference setting. */
+  const ids = [
+    'proj-a',
+    'name-123456',
+    'gh-1-gh-2-gh-3-gh-4-gh-5-gh-67',
+    'a-1-2-3-4-5-6-7-8-9-0-1-2-3-45',
+    'a1-a1-a1-a1-a1-a1-a1-a1-a1-a12',
+    'a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5',
+  ];
+  const settings = [[], ['*'], ['A', 'a1', 'gh-', 'name']];
+
+  it.each(settings.map(prefixes => [JSON.stringify(prefixes), prefixes]))(
+    'leaves a summary that fits never cut by gcp-core (reference prefixes %s)',
+    async (_label, prefixes) => {
+      for (const id of ids) {
+        const max = itsmSummaryMaxLength(id);
+        // Plain text, and digit-heavy text fitted by its inert length bound, as the submitter does.
+        const summaries = [
+          'x'.repeat(max),
+          fitList(
+            '+40 / -0',
+            Array.from({ length: 40 }, (_, i) => `+a1b2c3-${i}.googleapis.com`),
+            max,
+            inertLengthBound,
+          ),
+        ];
+        for (const summary of summaries) {
+          const { hook, posted } = gitlabIssueRecorder(prefixes as string[]);
+          await hook.recordEvent({
+            plugin: 'gcp-api-allowlist',
+            action: 'api.toggle',
+            actorEmail: 'dev@example.com',
+            projectId: id,
+            summary,
+          });
+          const title = posted.issue!.title;
+          expect({ id, summary, cut: title.endsWith('…') }).toEqual({
+            id,
+            summary,
+            cut: false,
+          });
+          expect(title.replace(/\u200B/g, '')).toBe(
+            `[gcp-api-allowlist] ${id}: ${summary}`,
+          );
+        }
+      }
+    },
+  );
+});
+
 describe('capLine', () => {
   it('keeps a short line and cuts a long one to the limit, marked', () => {
     expect(capLine('abc', 3)).toBe('abc');
@@ -243,9 +295,12 @@ describe('limits', () => {
     expect(FORGE_TITLE_MAX_LENGTH).toBe(255);
     expect(FORGE_BRANCH_MAX_LENGTH).toBe(200);
     expect(FORGE_DESCRIPTION_MAX_LENGTH).toBe(8000);
-    // gcp-core keeps 250 characters of `[gcp-api-allowlist] <project id, at most 30, plus a zero-width space>: <summary>`.
-    expect(ITSM_SUMMARY_MAX_LENGTH).toBe(
-      250 - '[gcp-api-allowlist] '.length - 33,
+    // gcp-core keeps 250 characters of `[gcp-api-allowlist] <project id, a zero-width space at most per digit>: <summary>`.
+    expect(itsmSummaryMaxLength('proj-a')).toBe(
+      250 - '[gcp-api-allowlist] '.length - 6 - 2,
+    );
+    expect(itsmSummaryMaxLength('name-123456')).toBe(
+      250 - '[gcp-api-allowlist] '.length - 11 - 6 - 2,
     );
     // `<prefix>/<project id, at most 30>/<12 hex>-<attempt>` stays under the branch limit up to attempt 10^50.
     expect(

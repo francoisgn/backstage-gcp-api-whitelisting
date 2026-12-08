@@ -30,7 +30,7 @@ import {
   FORGE_DESCRIPTION_MAX_LENGTH,
   inertBlockLengthBound,
   inertLengthBound,
-  ITSM_SUMMARY_MAX_LENGTH,
+  itsmSummaryMaxLength,
 } from './forgeText';
 import type { ChangeLedger } from './ledger';
 import type { ProjectApiReader, UserScope } from '../projects/projectApis';
@@ -537,7 +537,7 @@ export function createChangeSubmitter(options: {
     const summary = fitList(
       diff.summary,
       changed,
-      ITSM_SUMMARY_MAX_LENGTH,
+      itsmSummaryMaxLength(projectId),
       inertLengthBound,
     );
     // shadowWrite's audit entry is held back and written in the transaction of the row it describes.

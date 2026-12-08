@@ -24,22 +24,32 @@ export const MAX_BRANCH_PREFIX_LENGTH = 100;
 /**
  * Merge or pull request description: gcp-core fences the description and keeps at most 8000 characters of the fenced
  * block, cutting the rest with a `(truncated)` marker (gcp-core-node `gitops/real.ts:55`, `describe`, at commit
- * f2e5d2c pinned here).
+ * 11f268d pinned here).
  */
 export const FORGE_DESCRIPTION_MAX_LENGTH = 8000;
 
 /**
- * ITSM summary: gcp-core keeps the first 250 characters of `[<plugin>] <project id>: <summary>`, and writes a project
- * id shaped like a tracker reference with a zero-width space after its `-` (gcp-core-node `itsm/real.ts:51-54` and
- * `helpers/trustedFields.ts:49`, `writtenProjectId`, at commit f2e5d2c), so the summary gets what is left after the
- * plugin id and a 31-character project id.
+ * ITSM summary: gcp-core keeps the first 250 characters of `[<plugin>] <project id>: <summary>` (gcp-core-node
+ * `itsm/real.ts`, `title`, at commit 11f268d pinned here). It writes the project id with `writtenValue`
+ * (`helpers/trustedFields.ts`): a zero-width space after a sigil before a word character, and before a digit that
+ * follows a `gh-`/`gl-` word, a prefix of the operator's `gcpCore.referencePrefixes`, or any `-` when that setting holds
+ * `*`. A project id holds no sigil (`[a-z0-9-]`, the route's pattern), and a zero-width space goes at most once before
+ * each digit, so the id takes at most its length plus its digit count, whatever the setting: the summary gets what is
+ * left after the plugin id and that.
  */
-export const ITSM_SUMMARY_MAX_LENGTH =
-  250 - `[${GCP_API_ALLOWLIST_PLUGIN_ID}] `.length - 33;
+export function itsmSummaryMaxLength(projectId: string): number {
+  const digits = projectId.match(/\d/g)?.length ?? 0;
+  return (
+    250 -
+    `[${GCP_API_ALLOWLIST_PLUGIN_ID}] `.length -
+    (projectId.length + digits) -
+    ': '.length
+  );
+}
 
 /**
  * An upper bound of the length of `text` once gcp-core has made it inert (gcp-core-node `helpers/inertText.ts` at
- * commit f2e5d2c, `inertLine` for titles, `inertBlock` for descriptions). gcp-core first cuts the input to the cap
+ * commit 11f268d, `inertLine` for titles, `inertBlock` for descriptions). gcp-core first cuts the input to the cap
  * (`head`, before any rule), so the bound is never below the length of the text as given: NFKC can shrink a text
  * (`e` and a combining acute accent become `é`), and a text whose NFKC form fits could still be cut. Then gcp-core
  * brings the text to NFKC, turns CRLF, a lone CR and U+2028/U+2029 into line breaks, and inserts zero-width spaces: at
