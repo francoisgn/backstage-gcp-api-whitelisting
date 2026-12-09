@@ -11,7 +11,7 @@ governed, GitOps-driven self-service of Google Cloud APIs: a catalog of APIs by 
 merge or pull requests to the adopter's IaC repository, exception approvals, drift monitoring and KPIs. It is part of
 the GCP plugin suite for Backstage (organization `gcp-backstage-plugins`; Belayline is only the harness in
 `.harness/`): read the suite contract
-[SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/claude/idp-backstage-migration-vguvf7/docs/suite/SUITE.md) first, then
+[SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/HEAD/docs/suite/SUITE.md) first, then
 [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md), [.harness/docs/ESSENTIALS.md](.harness/docs/ESSENTIALS.md)
 and the intent, [docs/spec/gcp-api-allowlist-spec.md](docs/spec/gcp-api-allowlist-spec.md) (kept as received
 except the amendments the operator decided, each marked in place: it still says "whitelist"; everything else says
