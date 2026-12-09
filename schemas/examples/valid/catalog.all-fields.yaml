@@ -1,0 +1,30 @@
+# Every tier and every optional field once.
+apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
+kind: ApiAllowlistCatalog
+metadata:
+  name: all-fields
+  updatedAt: "2026-12-06"
+  description: Example catalog that uses every field.
+apis:
+  - service: bigquery.googleapis.com
+    displayName: BigQuery
+    category: Data & Analytics
+    tier: allowed
+    description: Serverless data warehouse.
+    environments: [dev, prod]
+    costImpact: high
+    dependencies: [storage.googleapis.com]
+    docsUrl: https://docs.cloud.google.com/bigquery/docs
+  - service: storage.googleapis.com
+    displayName: Cloud Storage
+    category: Storage
+    tier: locked
+  - service: aiplatform.googleapis.com
+    displayName: Vertex AI
+    category: AI
+    tier: restricted
+    approvalGuidance: Describe the data the models will read.
+  - service: example-forbidden.googleapis.com
+    displayName: Example forbidden API
+    category: Other
+    tier: forbidden

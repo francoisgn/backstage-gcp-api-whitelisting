@@ -1,0 +1,11 @@
+# expect: /apis/0/docsUrl
+apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
+kind: ApiAllowlistCatalog
+metadata:
+  name: bad
+apis:
+  - service: example.googleapis.com
+    displayName: Example API
+    category: Examples
+    tier: allowed
+    docsUrl: http://example.com/docs

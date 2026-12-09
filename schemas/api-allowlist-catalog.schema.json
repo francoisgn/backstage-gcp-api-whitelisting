@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://francoisgn.github.io/backstage-gcp-api-whitelisting/schemas/v1/api-allowlist-catalog.schema.json",
+  "title": "GCP API allowlist catalog",
+  "description": "The allowlist catalog of the GCP API allowlist plugin for Backstage: which Google Cloud APIs are allowed, restricted, forbidden or locked. Unknown properties are rejected, so that a typo fails in your CI. Not expressible in JSON Schema, enforced by the plugin loader: each service is listed once (compared case-insensitively), and each dependency names a service of the catalog.",
+  "type": "object",
+  "properties": {
+    "apiVersion": {
+      "type": "string",
+      "const": "gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1",
+      "description": "Always \"gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1\"."
+    },
+    "kind": {
+      "type": "string",
+      "const": "ApiAllowlistCatalog",
+      "description": "Always \"ApiAllowlistCatalog\"."
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "updatedAt": {
+          "description": "Date of the last change, YYYY-MM-DD.",
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "apis": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "pattern": "^(?=.{3,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$",
+            "description": "Service name as Service Usage reports it, a lower-case DNS name such as \"bigquery.googleapis.com\"."
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name shown to users."
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Group of the switchboard, such as \"Data & Analytics\"."
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "allowed",
+              "restricted",
+              "forbidden",
+              "locked"
+            ],
+            "description": "allowed: self-service switch. restricted: exception request and admin approval before the merge request. forbidden: locked off. locked: enabled by the platform baseline, never toggled by self-service."
+          },
+          "description": {
+            "type": "string"
+          },
+          "environments": {
+            "description": "Environments where the API may be enabled, compared exactly to the project environment from gcp-core. Omitted: every environment.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "costImpact": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ]
+          },
+          "dependencies": {
+            "description": "Services this API needs. Used for warnings only; each must be a service of this catalog.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?=.{3,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$",
+              "description": "Service name as Service Usage reports it, a lower-case DNS name such as \"bigquery.googleapis.com\"."
+            }
+          },
+          "docsUrl": {
+            "description": "HTTPS link to the documentation of the API.",
+            "type": "string",
+            "pattern": "^https:\\/\\/\\S+$"
+          },
+          "approvalGuidance": {
+            "description": "Shown in the exception request form of a restricted API: what the requester must justify.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "displayName",
+          "category",
+          "tier"
+        ],
+        "additionalProperties": false,
+        "description": "One API of the catalog."
+      }
+    }
+  },
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "apis"
+  ],
+  "additionalProperties": false
+}

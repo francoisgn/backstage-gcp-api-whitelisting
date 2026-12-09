@@ -1,0 +1,4 @@
+gcp:
+  enabled_apis:
+    - a.googleapis.com
+  labels:   {team: example}

@@ -1,0 +1,43 @@
+{
+  "name": "@gcp-backstage/backstage-plugin-gcp-api-allowlist-node",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "Node library of the GCP API allowlist plugin for Backstage: extension points and the built-in GitOps patchers.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "publishConfig": {
+    "access": "public",
+    "main": "dist/index.cjs.js",
+    "types": "dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist",
+    "directory": "plugins/gcp-api-allowlist-node"
+  },
+  "backstage": {
+    "role": "node-library",
+    "pluginId": "gcp-api-allowlist",
+    "pluginPackages": [
+      "@gcp-backstage/backstage-plugin-gcp-api-allowlist",
+      "@gcp-backstage/backstage-plugin-gcp-api-allowlist-backend",
+      "@gcp-backstage/backstage-plugin-gcp-api-allowlist-common",
+      "@gcp-backstage/backstage-plugin-gcp-api-allowlist-node"
+    ]
+  },
+  "scripts": {
+    "build": "backstage-cli package build",
+    "lint": "backstage-cli package lint",
+    "test": "backstage-cli package test",
+    "clean": "backstage-cli package clean"
+  },
+  "dependencies": {
+    "@backstage/backend-plugin-api": "^1.12.0",
+    "@gcp-backstage/backstage-plugin-gcp-api-allowlist-common": "workspace:^",
+    "yaml": "^2.2.2"
+  },
+  "devDependencies": {
+    "@backstage/cli": "^0.36.8"
+  }
+}

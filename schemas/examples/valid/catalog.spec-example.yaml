@@ -1,0 +1,32 @@
+# The example of the spec (docs/spec/gcp-api-allowlist-spec.md §4.1), with the allowlist names (D6) and the
+# `locked` tier (ADR 0004).
+apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
+kind: ApiAllowlistCatalog
+metadata:
+  name: example-gcp-apis
+  updatedAt: "2026-12-01"
+apis:
+  - service: bigquery.googleapis.com
+    displayName: BigQuery API
+    category: Data & Analytics
+    tier: allowed
+    description: Serverless enterprise data warehouse.
+    environments: [dev, staging, prod]
+    costImpact: medium
+    dependencies: []
+    docsUrl: https://cloud.google.com/bigquery/docs
+
+  - service: aiplatform.googleapis.com
+    displayName: Vertex AI API
+    category: AI & Machine Learning
+    tier: restricted
+    description: Unified AI platform (models, training, endpoints).
+    environments: [dev, staging, prod]
+    costImpact: high
+    approvalGuidance: "Specify target models, estimated monthly spend, and data classification."
+
+  - service: cloudresourcemanager.googleapis.com
+    displayName: Cloud Resource Manager
+    category: Core Platform
+    tier: locked
+    description: Required for project metadata and IAM management.

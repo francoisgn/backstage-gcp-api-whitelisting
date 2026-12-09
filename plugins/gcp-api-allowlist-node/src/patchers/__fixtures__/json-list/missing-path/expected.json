@@ -1,0 +1,7 @@
+{
+  "gcp": {
+    "enabled_apis": [
+      "a.googleapis.com"
+    ]
+  }
+}

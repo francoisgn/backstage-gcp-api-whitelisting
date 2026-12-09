@@ -1,0 +1,39 @@
+# Example configuration of the GCP API allowlist plugin (public contract, backward compatible).
+# Every value is a placeholder: replace it in YOUR app-config (GitOps), never in this repository.
+# Schema of each key: plugins/gcp-api-allowlist-backend/config.d.ts. Google credentials: none here, the backend uses
+# its runtime identity (ADC or Workload Identity Federation) through gcp-core (ADR 0002). Git and ITSM tokens are
+# configured in gcp-core and read from environment variables (${VAR}), never written in a file.
+gcpApiAllowlist:
+  # Shadow mode (SUITE.md §5): merge requests and ITSM tickets are logged and audited as `shadow_skip`, not sent.
+  # Keep `true` until a dry run on real projects looks right.
+  shadowMode: true
+  # Deterministic simulated Service Usage, GitOps and ITSM: zero cloud, for local development and demos.
+  simulated: false
+  # Where your app mounts the plugin's page; merge request descriptions link <app.baseUrl><pagePath>?project=<id>.
+  pagePath: /gcp-api-allowlist
+
+  catalog:
+    source: git                       # git | local
+    url: https://git.example.com/platform/gcp-api-catalog.git
+    branch: main
+    filePath: apis/allowlist.yaml     # validated against schemas/api-allowlist-catalog.schema.json
+    syncScheduleCron: "*/30 * * * *"
+
+  gitops:
+    targetRepoUrl: https://git.example.com/platform/gcp-projects-iac.git
+    targetBranch: main
+    patcher: tfvars-list              # tfvars-list | yaml-list | json-list | <id of your custom patcher>
+    filePathTemplate: "projects/{environment}/{projectId}/apis.auto.tfvars"
+    variableName: activate_apis       # tfvars variable, or dotted key path for yaml-list / json-list
+    autoMergeAllowedTier: false       # true: auto-merge once the pipeline passes (allowed tier); not applied yet, ADR 0006
+    branchPrefix: "backstage/api-allowlist"   # at most 100 characters
+
+  itsm:
+    recordSelfServiceChanges: true    # who, when, project, APIs, MR/PR link, through the gcp-core ITSM hook
+    recordExceptionDecisions: true
+
+  driftScan:
+    enabled: true
+    scheduleCron: "0 4 * * *"
+    ignoreServices:
+      - "example.googleapis.com"

@@ -1,0 +1,5 @@
+# expect: /apis
+apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
+kind: ApiAllowlistCatalog
+metadata:
+  name: bad

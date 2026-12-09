@@ -1,0 +1,731 @@
+import type { LoggerService } from '@backstage/backend-plugin-api';
+import {
+  diffToggleBatch,
+  GCP_API_ALLOWLIST_PLUGIN_ID,
+  StagedToggle,
+  ToggleBatchDiff,
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-common';
+import {
+  GcpApiGitOpsPatcher,
+  PatchError,
+} from '@gcp-backstage/backstage-plugin-gcp-api-allowlist-node';
+import {
+  AuditEntry,
+  GcpCoreError,
+  safeErrorSummary,
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import {
+  AuditLog,
+  GcpGitOpsProvider,
+  GcpItsmHook,
+  replaceFileMutation,
+  shadowWrite,
+} from '@gcp-backstage/backstage-plugin-gcp-core-node';
+import { createHash } from 'node:crypto';
+import type { ChangeRequest, Stores } from '../database/stores';
+import { UnprocessableError } from './errors';
+import {
+  FORGE_TITLE_MAX_LENGTH,
+  fitList,
+  FORGE_DESCRIPTION_MAX_LENGTH,
+  inertBlockLengthBound,
+  inertLengthBound,
+  itsmSummaryMaxLength,
+} from './forgeText';
+import type { ChangeLedger } from './ledger';
+import type { ProjectApiReader, UserScope } from '../projects/projectApis';
+
+export type ChangeStore = Pick<
+  Stores['changes'],
+  'create' | 'update' | 'listOpen' | 'countBranchAttempts'
+>;
+
+/**
+ * Branches tried for one submission when the provider says a branch already exists (a branch left by a request that
+ * was closed, or by an attempt whose record was lost). The provider checks the branch before it writes anything, so
+ * trying the next name repeats no write.
+ */
+export const MAX_BRANCH_ATTEMPTS = 3;
+
+export interface ChangeBatch {
+  toggles: StagedToggle[];
+  reason?: string;
+}
+
+/**
+ * Runs `fn` while holding a per-project lock, or answers `{ acquired: false }` at once when another submission holds
+ * it (a PostgreSQL advisory lock in the plugin, `withAdvisoryLock` of gcp-core).
+ */
+export type ChangeLock = <T>(
+  projectId: string,
+  fn: () => Promise<T>,
+) => Promise<{ acquired: true; result: T } | { acquired: false }>;
+
+/** Without a lock (tests, single process): runs `fn` directly. */
+const noLock: ChangeLock = async (_projectId, fn) => ({
+  acquired: true,
+  result: await fn(),
+});
+
+/** A provider error as a suite error without its text, which may quote a credentialed URL or a token. */
+export function sanitizeProviderError(
+  error: unknown,
+  reason: string,
+): GcpCoreError {
+  // gcp-core's safeErrorSummary reads the suite code across package copies; its redacted text is not kept either.
+  const code =
+    safeErrorSummary(error).code === 'UPSTREAM_UNAVAILABLE'
+      ? 'UPSTREAM_UNAVAILABLE'
+      : 'UPSTREAM_ERROR';
+  return new GcpCoreError(code, 'the GitOps provider failed', { reason });
+}
+
+/** Without a ledger (tests of other modules): the writes run one after the other, with no transaction. */
+export function directLedger(
+  changes: Pick<ChangeStore, 'create' | 'update'>,
+  audit: Pick<AuditLog, 'append'>,
+): ChangeLedger {
+  return { transaction: fn => fn({ changes, audit }) };
+}
+
+/**
+ * An audit log that keeps the entries until `flush` writes them through the transaction's audit log. `flush` takes
+ * the branch the write ended on: shadowWrite's details are built before the write, and a retry moves to another
+ * branch.
+ */
+function holdAudit() {
+  const entries: AuditEntry[] = [];
+  const audit = {
+    append: async (entry: AuditEntry) => {
+      entries.push(entry);
+    },
+  };
+  return {
+    ...(audit as unknown as AuditLog),
+    append: audit.append,
+    async flush(target: Pick<AuditLog, 'append'>, branch: string) {
+      for (const entry of entries.splice(0)) {
+        await target.append(
+          entry.details && 'branch' in entry.details
+            ? { ...entry, details: { ...entry.details, branch } }
+            : entry,
+        );
+      }
+    },
+  };
+}
+
+export interface ChangeSubmitterSettings {
+  /** `owner/repo` or `group/project` of `gitops.targetRepoUrl`. */
+  repository: string;
+  targetBranch: string;
+  branchPrefix: string;
+  /** `gcpApiAllowlist.shadowMode` OR `gcpCore.shadowMode`. */
+  shadowMode: boolean;
+  /** `itsm.recordSelfServiceChanges`. */
+  recordInItsm: boolean;
+  /**
+   * URL of the plugin's page in Backstage (`app.baseUrl` and the page path), linked from the description so that a
+   * reviewer reads the reason there. Without it, the description names the request branch only.
+   */
+  requestPageUrl?: string;
+}
+
+const ACTION = `${GCP_API_ALLOWLIST_PLUGIN_ID}.change`;
+
+/**
+ * The merge or pull request description: who asked, the project, the APIs and the request branch, all from the
+ * request and the catalog, plus a link to the request in Backstage. The requester's reason never reaches the forge
+ * (description, title, commit or branch): it is user text, and a forge acts on text whatever its Markdown context
+ * (GitLab runs closing patterns on the raw description, and its administrator can widen them), so it stays in the
+ * request row and the audit log, behind Backstage's permissions.
+ *
+ * Plain text, no Markdown: gcp-core writes the description inside a `text` code fence (gcp-core-node `gitops/real.ts`,
+ * `describe`), where backticks would show as they are, and where a project id is kept intact only next to a space or
+ * punctuation. The APIs listed are the first ones whose text fits {@link FORGE_DESCRIPTION_MAX_LENGTH} once gcp-core
+ * made it inert ({@link inertBlockLengthBound}), then "and n more": gcp-core never cuts it, and the file change of the
+ * request holds every API.
+ */
+export function changeDescription(input: {
+  actorEmail: string;
+  projectId: string;
+  environment?: string;
+  apisToEnable: readonly string[];
+  apisToDisable: readonly string[];
+  branch: string;
+  requestPageUrl?: string;
+}) {
+  const where = input.requestPageUrl
+    ? `${input.requestPageUrl}?project=${encodeURIComponent(input.projectId)}`
+    : undefined;
+  const total = input.apisToEnable.length + input.apisToDisable.length;
+  const build = (shown: number) => {
+    let left = shown;
+    const section = (label: string, services: readonly string[]) => {
+      if (services.length === 0) return '';
+      const listed = services.slice(0, Math.max(0, left));
+      left -= listed.length;
+      const more = services.length - listed.length;
+      return [
+        `${label}:`,
+        '',
+        ...listed.map(s => `- ${s}`),
+        ...(more > 0
+          ? [
+              `- and ${more} more (the file change of this request lists every API)`,
+            ]
+          : []),
+      ].join('\n');
+    };
+    return [
+      `Requested by ${input.actorEmail} from Backstage (${GCP_API_ALLOWLIST_PLUGIN_ID}).`,
+      `Project: ${input.projectId}${
+        // The environment comes from the project resolver (labels, configuration): shown only when it is a plain name.
+        input.environment && /^[\w.-]+$/.test(input.environment)
+          ? ` (environment ${input.environment})`
+          : ''
+      }`,
+      section('APIs to enable', input.apisToEnable),
+      section('APIs to disable', input.apisToDisable),
+      `Request branch: ${input.branch}`,
+      where
+        ? `The requester's reason is recorded with the request in Backstage: ${where}`
+        : "The requester's reason is recorded with the request in Backstage (history of the project).",
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  };
+  for (let shown = total; shown > 0; shown--) {
+    const text = build(shown);
+    if (inertBlockLengthBound(text) <= FORGE_DESCRIPTION_MAX_LENGTH)
+      return text;
+  }
+  return build(0);
+}
+
+/** Longest diff, in characters, that a shadow-mode audit entry keeps. */
+export const MAX_AUDIT_DIFF_LENGTH = 4000;
+
+/**
+ * What a shadow-mode audit entry keeps of the file it would have written: a SHA-256 of each version and the changed
+ * lines (removed `-`, then added `+`, compared as multisets of lines: a list patcher moves no line), capped at
+ * {@link MAX_AUDIT_DIFF_LENGTH}. The audit log is append-only: the whole file twice per click would grow it fast.
+ */
+export function fileChangeSummary(before: string, after: string) {
+  const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+  const lines = (text: string) => text.split('\n').filter(l => l !== '');
+  const remaining = new Map<string, number>();
+  for (const line of lines(before)) {
+    remaining.set(line, (remaining.get(line) ?? 0) + 1);
+  }
+  const added: string[] = [];
+  for (const line of lines(after)) {
+    const left = remaining.get(line) ?? 0;
+    if (left > 0) remaining.set(line, left - 1);
+    else added.push(line);
+  }
+  const removed = lines(before).filter(line => {
+    const left = remaining.get(line) ?? 0;
+    if (left === 0) return false;
+    remaining.set(line, left - 1);
+    return true;
+  });
+  const full = [...removed.map(l => `-${l}`), ...added.map(l => `+${l}`)].join(
+    '\n',
+  );
+  return {
+    beforeSha256: sha(before),
+    afterSha256: sha(after),
+    diff: full.slice(0, MAX_AUDIT_DIFF_LENGTH),
+    truncated: full.length > MAX_AUDIT_DIFF_LENGTH,
+  };
+}
+
+/**
+ * `<branchPrefix>/<projectId>/<12 hex>`: the same batch on the same project and the same base file always gives the
+ * same branch. The base file is part of the key so that the same batch can be submitted again once the file changed.
+ */
+export function changeBranchName(
+  prefix: string,
+  projectId: string,
+  apisToEnable: readonly string[],
+  apisToDisable: readonly string[],
+  baseContent: string,
+): string {
+  const key = JSON.stringify([
+    projectId,
+    [...apisToEnable].sort(),
+    [...apisToDisable].sort(),
+    createHash('sha256').update(baseContent).digest('hex'),
+  ]);
+  const hash = createHash('sha256').update(key).digest('hex').slice(0, 12);
+  return `${prefix}/${projectId}/${hash}`;
+}
+
+const lower = (s: string) => s.toLowerCase();
+const sameSet = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length &&
+  [...a].map(lower).sort().join() === [...b].map(lower).sort().join();
+
+/**
+ * "Apply via GitOps" (spec §4.2 item 3): runs the batch diff again on the server, patches the project's IaC file,
+ * opens one merge or pull request through gcp-core's GitOps provider inside `shadowWrite()`, records the change in the
+ * ITSM tool, and keeps the request row and the audit log in step. The MR is the source of truth: an ITSM failure
+ * after it leaves the request `MR_OPEN` with a warning.
+ */
+export function createChangeSubmitter(options: {
+  reader: ProjectApiReader;
+  changes: ChangeStore;
+  gitops: GcpGitOpsProvider;
+  itsm: GcpItsmHook;
+  audit: AuditLog;
+  logger: LoggerService;
+  patcher: GcpApiGitOpsPatcher;
+  settings: ChangeSubmitterSettings;
+  now?: () => Date;
+  lock?: ChangeLock;
+  /** Row and audit writes in one transaction (the plugin passes the database ledger). */
+  ledger?: ChangeLedger;
+}) {
+  const now = options.now ?? (() => new Date());
+  const lock = options.lock ?? noLock;
+  const ledger = options.ledger ?? directLedger(options.changes, options.audit);
+  const { settings } = options;
+  type OpenInput = Parameters<GcpGitOpsProvider['openChangeRequest']>[0];
+  /**
+   * Opens the request on the first free branch from `firstAttempt`, at most {@link MAX_BRANCH_ATTEMPTS} names. Any
+   * error other than an existing branch, and the last existing branch, end the submission.
+   */
+  const openOnFreeBranch = async (
+    firstAttempt: number,
+    input: (attempt: number) => OpenInput,
+  ) => {
+    for (let i = 0; ; i++) {
+      try {
+        return await options.gitops.openChangeRequest(input(firstAttempt + i));
+      } catch (error) {
+        if (safeErrorSummary(error).code !== 'CONFLICT') {
+          throw sanitizeProviderError(error, 'open-failed');
+        }
+        if (i + 1 >= MAX_BRANCH_ATTEMPTS) {
+          throw new GcpCoreError(
+            'CONFLICT',
+            'the change branches of this batch already exist; delete them or change the batch',
+            { reason: 'branch-exists' },
+          );
+        }
+      }
+    }
+  };
+
+  /** The duplicate check and the write run under the project lock: two identical posts give one MR and one 409. */
+  async function submit(
+    user: UserScope,
+    projectId: string,
+    batch: ChangeBatch,
+    permissions: { mayToggle: boolean },
+  ): Promise<{ request: ChangeRequest; diff: ToggleBatchDiff }> {
+    const locked = await lock(projectId, () =>
+      submitLocked(user, projectId, batch, permissions),
+    );
+    if (!locked.acquired) {
+      throw new GcpCoreError(
+        'CONFLICT',
+        'another change is being submitted on this project',
+        { reason: 'busy' },
+      );
+    }
+    return locked.result;
+  }
+
+  async function submitLocked(
+    user: UserScope,
+    projectId: string,
+    batch: ChangeBatch,
+    permissions: { mayToggle: boolean },
+  ): Promise<{ request: ChangeRequest; diff: ToggleBatchDiff }> {
+    const live = await options.reader.getProjectApis(
+      user,
+      projectId,
+      permissions,
+    );
+    if (live.status !== 'ok') {
+      throw new GcpCoreError('CONFLICT', 'the project state cannot be read', {
+        reason: 'project-unreadable',
+      });
+    }
+    if (!live.canToggle) {
+      throw new GcpCoreError('FORBIDDEN', 'not allowed to change this project');
+    }
+    // Server side, on every write, with an explicit level: the list above may come from a cache or a wider scope.
+    await options.reader.requireAccess(user, projectId, 'configure');
+
+    // Compared with the toggles as sent: once pending, the switchboard rows no longer offer them.
+    const wantEnable = batch.toggles.filter(t => t.enable).map(t => t.service);
+    const wantDisable = batch.toggles
+      .filter(t => !t.enable)
+      .map(t => t.service);
+    const open = await options.changes.listOpen(projectId);
+    if (
+      open.some(
+        change =>
+          sameSet(change.apisToEnable, wantEnable) &&
+          sameSet(change.apisToDisable, wantDisable),
+      )
+    ) {
+      throw new GcpCoreError('CONFLICT', 'the same batch is already pending', {
+        reason: 'duplicate-pending',
+      });
+    }
+    const diff = diffToggleBatch(live.rows, batch.toggles);
+    if (!diff.ok) {
+      throw new GcpCoreError('INVALID_REQUEST', 'the batch is refused', {
+        ...(diff.error ? { error: diff.error } : {}),
+        refusals: diff.refusals,
+      });
+    }
+
+    const { project } = live;
+    const base = {
+      projectId,
+      environment: project.environment,
+      actorEmail: user.email,
+      kind: 'SELF_SERVICE' as const,
+      apisToEnable: diff.apisToEnable,
+      apisToDisable: diff.apisToDisable,
+      justification: batch.reason,
+    };
+    /** Before the merge request: a FAILED row and an audit entry with a reason code, then the error. */
+    const fail = async (
+      error: Error,
+      reason: string,
+      details: Record<string, unknown> = {},
+    ): Promise<never> => {
+      await ledger.transaction(async tx => {
+        await tx.changes.create({ ...base, status: 'FAILED', now: now() });
+        await tx.audit.append({
+          actor: user.email,
+          action: `${ACTION}.failed`,
+          target: projectId,
+          reason: batch.reason,
+          dryRun: settings.shadowMode,
+          details: { reason, ...details },
+        });
+      });
+      throw error;
+    };
+
+    let path: string;
+    try {
+      path = options.patcher.resolveTargetFilePath(
+        projectId,
+        project.environment,
+      );
+    } catch (error) {
+      if (error instanceof PatchError && project.environment === undefined) {
+        return fail(
+          new UnprocessableError(
+            'the project has no environment and the IaC file path needs one',
+            { reason: 'environment-missing' },
+          ),
+          'environment-missing',
+        );
+      }
+      if (error instanceof PatchError) {
+        return fail(
+          new UnprocessableError('the IaC file path cannot be built', {
+            reason: error.code,
+          }),
+          error.code,
+        );
+      }
+      throw error;
+    }
+
+    // The patch base: content and the commit that last changed it (gcp-core readFileVersion), recorded in the audit
+    // so that a reviewer sees which version of the file the diff applies to.
+    let before: string;
+    let baseCommitSha: string | undefined;
+    let version: { content: string; commitSha: string } | undefined;
+    try {
+      version = await options.gitops.readFileVersion(
+        settings.repository,
+        path,
+        settings.targetBranch,
+      );
+      before = version?.content ?? '';
+      baseCommitSha = version?.commitSha;
+    } catch (error) {
+      return fail(sanitizeProviderError(error, 'read-failed'), 'read-failed', {
+        file: path,
+      });
+    }
+    // Never plan a patch from an empty base: a missing file, or an empty answer (a provider that could not return
+    // the content), would write a list holding only this batch and drop every API the file enables today.
+    if (before.trim() === '') {
+      const reason =
+        version === undefined ? 'iac-file-missing' : 'iac-file-empty';
+      return fail(
+        new GcpCoreError(
+          'CONFLICT',
+          'the IaC file of the project cannot be patched',
+          {
+            reason,
+            file: path,
+          },
+        ),
+        reason,
+        { file: path },
+      );
+    }
+
+    let after: string;
+    try {
+      after = options.patcher.applyPatch({
+        projectId,
+        environment: project.environment,
+        currentFileContent: before,
+        apisToEnable: diff.apisToEnable,
+        apisToDisable: diff.apisToDisable,
+        actorEmail: user.email,
+      });
+    } catch (error) {
+      if (error instanceof PatchError) {
+        return fail(
+          new GcpCoreError('CONFLICT', 'the IaC file cannot be patched', {
+            reason: error.code,
+            file: path,
+          }),
+          error.code,
+          { file: path },
+        );
+      }
+      return fail(
+        new GcpCoreError('INTERNAL', 'patch failed'),
+        'patch-failed',
+        {
+          file: path,
+        },
+      );
+    }
+
+    const baseBranch = changeBranchName(
+      settings.branchPrefix,
+      projectId,
+      diff.apisToEnable,
+      diff.apisToDisable,
+      before,
+    );
+    // A closed request leaves its branch behind: each new attempt of the same batch takes the next name.
+    const firstAttempt =
+      (await options.changes.countBranchAttempts(projectId, baseBranch)) + 1;
+    const branchFor = (attempt: number) =>
+      attempt === 1 ? baseBranch : `${baseBranch}-${attempt}`;
+    let branch = branchFor(firstAttempt);
+    // Title, commit subject and ITSM summary are capped (forgeText) at their length once gcp-core made them inert; the
+    // description lists what fits there, the ITSM details and the file change every API.
+    const changed = [
+      ...diff.apisToEnable.map(s => `+${s}`),
+      ...diff.apisToDisable.map(s => `-${s}`),
+    ];
+    const title = fitList(
+      `API allowlist: ${projectId}: ${diff.summary}`,
+      changed,
+      FORGE_TITLE_MAX_LENGTH,
+      inertLengthBound,
+    );
+    const summary = fitList(
+      diff.summary,
+      changed,
+      itsmSummaryMaxLength(projectId),
+      inertLengthBound,
+    );
+    // shadowWrite's audit entry is held back and written in the transaction of the row it describes.
+    const held = holdAudit();
+    let written;
+    try {
+      written = await shadowWrite({
+        shadowMode: settings.shadowMode,
+        logger: options.logger,
+        action: `${ACTION}.open`,
+        target: projectId,
+        actor: user.email,
+        audit: held,
+        reason: batch.reason,
+        details: {
+          branch,
+          file: path,
+          ...(baseCommitSha ? { baseCommitSha } : {}),
+          apisToEnable: diff.apisToEnable,
+          apisToDisable: diff.apisToDisable,
+          ...(settings.shadowMode
+            ? { fileChange: fileChangeSummary(before, after) }
+            : {}),
+        },
+        // The provider's error text never reaches shadowWrite's audit entry or the client.
+        write: () =>
+          openOnFreeBranch(firstAttempt, attempt => {
+            branch = branchFor(attempt);
+            return {
+              repository: settings.repository,
+              baseBranch: settings.targetBranch,
+              branch,
+              title,
+              description: changeDescription({
+                actorEmail: user.email,
+                projectId,
+                environment: project.environment,
+                apisToEnable: diff.apisToEnable,
+                apisToDisable: diff.apisToDisable,
+                branch,
+                ...(settings.requestPageUrl
+                  ? { requestPageUrl: settings.requestPageUrl }
+                  : {}),
+              }),
+              commitMessage: title,
+              mutations: [replaceFileMutation(path, after)],
+              actorEmail: user.email,
+              // Checked by gcp-core, then kept intact in the title and description.
+              projectId,
+            };
+          }),
+      });
+    } catch (error) {
+      await ledger.transaction(async tx => {
+        const failed = await tx.changes.create({
+          ...base,
+          status: 'FAILED',
+          now: now(),
+        });
+        await tx.changes.update(failed.id, { branch, now: now() });
+        await held.flush(tx.audit, branch);
+      });
+      throw error;
+    }
+
+    if (!written.executed || written.result.status !== 'opened') {
+      // Shadow mode (ours, gcp-core's or the provider's) or nothing to change: recorded, never pending.
+      const shadow =
+        !written.executed || written.result.status === 'shadow_skip';
+      const decisionReason = shadow ? 'shadow_skip' : 'no_change';
+      const row = await ledger.transaction(async tx => {
+        const created = await tx.changes.create({
+          ...base,
+          status: 'REJECTED',
+          shadow,
+          now: now(),
+        });
+        await tx.changes.update(created.id, {
+          branch,
+          decisionReason,
+          now: now(),
+        });
+        await held.flush(tx.audit, branch);
+        return created;
+      });
+      return { request: { ...row, branch, decisionReason }, diff };
+    }
+
+    // gcp-core gives '' when the provider's link is not an https URL it keeps (safeLink): no link then.
+    const mrUrl = written.result.changeRequest?.url || undefined;
+    const mrId = written.result.changeRequest?.id;
+    let row: ChangeRequest;
+    try {
+      row = await ledger.transaction(async tx => {
+        const created = await tx.changes.create({
+          ...base,
+          status: 'MR_OPEN',
+          now: now(),
+        });
+        await tx.changes.update(created.id, {
+          branch,
+          mrId,
+          mrUrl,
+          now: now(),
+        });
+        await held.flush(tx.audit, branch);
+        return created;
+      });
+    } catch {
+      // The write succeeded: never report it as failed. The merge request is open; only its record is missing.
+      options.logger.error(
+        `gcp-api-allowlist: a merge request was opened on ${projectId} but its request row could not be recorded`,
+      );
+      throw new GcpCoreError(
+        'INTERNAL',
+        'the merge request is open but its record could not be saved',
+        { reason: 'not-recorded', ...(mrUrl ? { mrUrl } : {}) },
+      );
+    }
+    let ticket: { itsmTicketKey?: string; itsmTicketUrl?: string } = {};
+    if (settings.recordInItsm) {
+      ticket = await recordInItsm(
+        user,
+        projectId,
+        row.id,
+        summary,
+        diff,
+        mrUrl,
+      );
+    }
+    return { request: { ...row, branch, mrId, mrUrl, ...ticket }, diff };
+  }
+
+  /** After the MR row: the ticket fields, or the warning audit entry, each in one transaction. */
+  async function recordInItsm(
+    user: UserScope,
+    projectId: string,
+    requestId: string,
+    summary: string,
+    diff: ToggleBatchDiff,
+    mrUrl: string | undefined,
+  ): Promise<{ itsmTicketKey?: string; itsmTicketUrl?: string }> {
+    let result;
+    try {
+      result = await options.itsm.recordEvent({
+        plugin: GCP_API_ALLOWLIST_PLUGIN_ID,
+        action: 'api.toggle',
+        actorEmail: user.email,
+        projectId,
+        summary,
+        details: {
+          apisToEnable: diff.apisToEnable,
+          apisToDisable: diff.apisToDisable,
+        },
+        externalUrl: mrUrl,
+      });
+    } catch {
+      result = { status: 'failed' as const };
+    }
+    if (result.status === 'failed') {
+      // The error text of a tracker may hold a URL or a token: it is not copied.
+      await ledger.transaction(tx =>
+        tx.audit.append({
+          actor: user.email,
+          action: `${ACTION}.itsm_failed`,
+          target: projectId,
+          dryRun: false,
+          details: { itsm: options.itsm.id, mrUrl, requestId },
+        }),
+      );
+      options.logger.warn(
+        `ITSM record failed for a change on ${projectId}; the merge request stays open`,
+      );
+      return {};
+    }
+    const ticket = {
+      ...(result.ticketKey ? { itsmTicketKey: result.ticketKey } : {}),
+      ...(result.ticketUrl ? { itsmTicketUrl: result.ticketUrl } : {}),
+    };
+    if (Object.keys(ticket).length > 0) {
+      await ledger.transaction(tx =>
+        tx.changes.update(requestId, { ...ticket, now: now() }),
+      );
+    }
+    return ticket;
+  }
+
+  return { submit };
+}
+
+export type ChangeSubmitter = ReturnType<typeof createChangeSubmitter>;

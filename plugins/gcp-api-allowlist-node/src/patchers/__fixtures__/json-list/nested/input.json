@@ -1,0 +1,7 @@
+{
+  "gcp": {
+    "project": "<gcp-project-id>",
+    "enabled_apis": ["c.googleapis.com", "a.googleapis.com"]
+  },
+  "labels": { "team": "example" }
+}
