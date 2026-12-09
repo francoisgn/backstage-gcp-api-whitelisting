@@ -27,7 +27,8 @@ The project is **pre-alpha**: no version is released yet. Once releases exist, t
 - `@backstage/*` packages move with `yarn backstage-cli versions:bump` (the Backstage release is pinned in
   `backstage.json`); other npm packages and GitHub Actions through Dependabot; actions stay pinned by SHA.
 - The weekly Trivy scan of `harness.yml` › `security` is the regular CVE check; before a release,
-  `bash scripts/local-check.sh` in full mode runs `yarn npm audit` (production, HIGH and above) as a second opinion.
+  `bash scripts/local-check.sh` in full mode runs `yarn npm audit` (development dependencies included, LOW and above: suite
+  rule G5 as amended on 2026-12-09) as a second opinion, minus the dated exceptions of `scripts/yarn-audit.sh`.
 - A finding is tracked in a `type: security` issue that gives the advisory id and the package only.
 
 ## Scope
