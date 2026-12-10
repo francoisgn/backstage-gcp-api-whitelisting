@@ -207,5 +207,62 @@ describeWithPostgres(
         await drop();
       }
     });
+
+    it('refuses a user whose catalog e-mail is outside the suite format and logs the address once, from the identity resolver', async () => {
+      const { knex, drop } = await createTestDatabase();
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'allowlist-'));
+      const catalogFile = path.join(dir, 'catalog.yaml');
+      fs.writeFileSync(catalogFile, TEST_CATALOG_YAML);
+      const logger = mockServices.logger.mock();
+      try {
+        const { server } = await startTestBackend({
+          features: [
+            gcpApiAllowlistPlugin,
+            logger.factory,
+            mockServices.database.factory({ knex }),
+            mockServices.permissions.factory({ result: AuthorizeResult.ALLOW }),
+            mockServices.httpAuth.factory({
+              defaultCredentials: mockCredentials.user('user:default/dev'),
+            }),
+            catalogServiceMock.factory({
+              entities: [
+                {
+                  apiVersion: 'backstage.io/v1alpha1',
+                  kind: 'User',
+                  metadata: { name: 'dev', namespace: 'default' },
+                  spec: { profile: { email: 'x-@example.com' }, memberOf: [] },
+                },
+              ],
+            }),
+            mockServices.rootConfig.factory({
+              data: {
+                gcpApiAllowlist: {
+                  simulated: true,
+                  catalog: { source: 'local', filePath: catalogFile },
+                },
+              },
+            }),
+          ],
+        });
+
+        for (let i = 0; i < 2; i++) {
+          const res = await request(server).get(
+            '/api/gcp-api-allowlist/v1/projects',
+          );
+          expect(res.status).toBe(401);
+          expect(res.body.error.code).toBe('UNAUTHENTICATED');
+        }
+        const refused = logger.warn.mock.calls.filter(([message]) =>
+          String(message).includes(
+            "an e-mail outside the suite's e-mail format was ignored",
+          ),
+        );
+        expect(refused).toHaveLength(1);
+        expect(refused[0][1]).toMatchObject({ source: 'identity' });
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+        await drop();
+      }
+    });
   },
 );

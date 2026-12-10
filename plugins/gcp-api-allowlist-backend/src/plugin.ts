@@ -324,6 +324,7 @@ export const gcpApiAllowlistPlugin = createBackendPlugin({
               userInfo: deps.userInfo,
               catalog: deps.catalog,
               auth: deps.auth,
+              logger,
             }),
             reader,
             submitter,
