@@ -96,7 +96,7 @@ read [`templates/app-config.example.yaml`](templates/app-config.example.yaml); t
 
 This plugin belongs to the GCP plugin suite for Backstage (Belayline is only the agent harness); the shared
 conventions are in the suite contract,
-[SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/claude/idp-backstage-migration-vguvf7/docs/suite/SUITE.md).
+[SUITE.md](https://github.com/gcp-backstage-plugins/backstage-gcp-core/blob/HEAD/docs/suite/SUITE.md).
 Repositories, all under the [`gcp-backstage-plugins`](https://github.com/gcp-backstage-plugins) organization (former
 names under `francoisgn/` redirect):
 
