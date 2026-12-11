@@ -204,13 +204,25 @@ export function changeDescription(input: {
 }
 
 /**
+ * The ids of gcp-core's built-in ITSM hooks that write the details into a ticket body capped at 8000 characters
+ * (gcp-core-node `itsm/real.ts` at commit cf78281: Jira `jira-dc` and `jira-cloud`, `gitlab-issue`, `github-issue`).
+ */
+export const CAPPED_ITSM_HOOKS: ReadonlySet<string> = new Set([
+  'jira-dc',
+  'jira-cloud',
+  'gitlab-issue',
+  'github-issue',
+]);
+
+/**
  * The `details` of the ITSM event. gcp-core writes them after the summary as `Details:` then one `<key>: <JSON>` line
  * per key (gcp-core-node `itsm/real.ts`, `userText`, at commit cf78281) and keeps at most
  * {@link FORGE_DESCRIPTION_MAX_LENGTH} characters of that text once inert (`inertText` / `inertBlock`, which cut the
  * rest with a `(truncated)` marker). The APIs listed are the first ones whose text fits that bound
  * ({@link inertBlockLengthBound}, the larger of the two), then "and n more" as the last entry of the list: the file
- * change of the request holds every API. A webhook hook has no cap (gcp-core posts the event as JSON) and gets every
- * API.
+ * change of the request holds every API. Only the built-in hooks that gcp-core caps are fitted ({@link CAPPED_ITSM_HOOKS}); the webhook, the
+ * log and simulated hooks, and a custom hook plugged in through gcp-core's `overrides.itsm` (which keeps its own id)
+ * get every API, with no marker in the lists.
  */
 export function itsmDetails(
   hookId: string,
@@ -222,7 +234,7 @@ export function itsmDetails(
     apisToEnable: [...apisToEnable],
     apisToDisable: [...apisToDisable],
   };
-  if (hookId === 'webhook') return all;
+  if (!CAPPED_ITSM_HOOKS.has(hookId)) return all;
   const build = (shown: number) => {
     let left = shown;
     const section = (services: readonly string[]) => {
@@ -579,7 +591,8 @@ export function createChangeSubmitter(options: {
       attempt === 1 ? baseBranch : `${baseBranch}-${attempt}`;
     let branch = branchFor(firstAttempt);
     // Title, commit subject and ITSM summary are capped (forgeText) at their length once gcp-core made them inert; the
-    // description lists what fits there, the ITSM details and the file change every API.
+    // description lists what fits there, the details of a capped ITSM hook too ({@link itsmDetails}), and the file change
+    // holds every API.
     const changed = [
       ...diff.apisToEnable.map(s => `+${s}`),
       ...diff.apisToDisable.map(s => `-${s}`),
