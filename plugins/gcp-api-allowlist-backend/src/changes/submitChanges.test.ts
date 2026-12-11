@@ -413,6 +413,97 @@ ${many
     );
   });
 
+  it('fits the ITSM details of a 200-API batch under the gcp-core cap: the first APIs, then "and n more", not cut (#37)', async () => {
+    const many = Array.from(
+      { length: 200 },
+      (_, i) =>
+        `service-${String(i).padStart(3, '0')}-${'x'.repeat(
+          40,
+        )}.googleapis.com`,
+    );
+    const parsed = parseCatalog(
+      `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
+kind: ApiAllowlistCatalog
+metadata:
+  name: large
+  updatedAt: "2026-12-01"
+apis:
+${many
+  .map(
+    s =>
+      `  - service: ${s}\n    displayName: ${s}\n    category: Examples\n    tier: allowed`,
+  )
+  .join('\n')}
+`,
+    );
+    if (!parsed.ok) throw new Error('invalid large catalog');
+    const tickets = gitlabIssueRecorder();
+    const { submitter } = setup({
+      catalog: parsed.catalog,
+      itsm: tickets.hook,
+    });
+
+    const result = await submitter.submit(
+      USER,
+      PROJECT_A,
+      { toggles: many.map(service => ({ service, enable: true })) },
+      { mayToggle: true },
+    );
+
+    expect(result.request.status).toBe('MR_OPEN');
+    // gcp-core breaks a digit run after `-` with a zero-width space.
+    const body = tickets.posted.issue!.description.replace(/\u200B/g, '');
+    // gcp-core's marker when it cuts the user text (inertText.ts, `TRUNCATED`).
+    expect(body).not.toContain('(truncated)');
+    expect(body).toContain(many[0]);
+    const listed = many.filter(s => body.includes(s)).length;
+    const [, more] = /"and (\d+) more"/.exec(body) ?? [];
+    expect(listed).toBeLessThan(many.length);
+    expect(listed + Number(more)).toBe(many.length);
+  });
+
+  it('sends the whole API list to a webhook ITSM hook, which has no cap (#37)', async () => {
+    const many = Array.from(
+      { length: 200 },
+      (_, i) =>
+        `service-${String(i).padStart(3, '0')}-${'x'.repeat(
+          40,
+        )}.googleapis.com`,
+    );
+    const parsed = parseCatalog(
+      `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
+kind: ApiAllowlistCatalog
+metadata:
+  name: large
+  updatedAt: "2026-12-01"
+apis:
+${many
+  .map(
+    s =>
+      `  - service: ${s}\n    displayName: ${s}\n    category: Examples\n    tier: allowed`,
+  )
+  .join('\n')}
+`,
+    );
+    if (!parsed.ok) throw new Error('invalid large catalog');
+    const sent: { details?: { apisToEnable?: string[] } }[] = [];
+    const hook: GcpItsmHook = {
+      id: 'webhook',
+      recordEvent: async input => {
+        sent.push(input);
+        return { status: 'recorded' };
+      },
+    };
+    const { submitter } = setup({ catalog: parsed.catalog, itsm: hook });
+    await submitter.submit(
+      USER,
+      PROJECT_A,
+      { toggles: many.map(service => ({ service, enable: true })) },
+      { mayToggle: true },
+    );
+    expect(sent[0].details?.apisToEnable).toEqual(many);
+  });
+
   it('records no link when gcp-core gives an empty merge request URL (a provider link it would not keep)', async () => {
     const simulated = createSimulatedGitOpsProvider({
       files: { [REPO]: { [FILE]: TFVARS } },

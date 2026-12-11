@@ -203,6 +203,62 @@ export function changeDescription(input: {
   return build(0);
 }
 
+/**
+ * The `details` of the ITSM event. gcp-core writes them after the summary as `Details:` then one `<key>: <JSON>` line
+ * per key (gcp-core-node `itsm/real.ts`, `userText`, at commit cf78281) and keeps at most
+ * {@link FORGE_DESCRIPTION_MAX_LENGTH} characters of that text once inert (`inertText` / `inertBlock`, which cut the
+ * rest with a `(truncated)` marker). The APIs listed are the first ones whose text fits that bound
+ * ({@link inertBlockLengthBound}, the larger of the two), then "and n more" as the last entry of the list: the file
+ * change of the request holds every API. A webhook hook has no cap (gcp-core posts the event as JSON) and gets every
+ * API.
+ */
+export function itsmDetails(
+  hookId: string,
+  summary: string,
+  apisToEnable: readonly string[],
+  apisToDisable: readonly string[],
+): { apisToEnable: string[]; apisToDisable: string[] } {
+  const all = {
+    apisToEnable: [...apisToEnable],
+    apisToDisable: [...apisToDisable],
+  };
+  if (hookId === 'webhook') return all;
+  const build = (shown: number) => {
+    let left = shown;
+    const section = (services: readonly string[]) => {
+      const listed = services.slice(0, Math.max(0, left));
+      left -= listed.length;
+      const more = services.length - listed.length;
+      return more > 0 ? [...listed, `and ${more} more`] : listed;
+    };
+    const enable = section(apisToEnable);
+    return { apisToEnable: enable, apisToDisable: section(apisToDisable) };
+  };
+  // The same text as gcp-core's `userText`.
+  const fits = (details: ReturnType<typeof build>) =>
+    inertBlockLengthBound(
+      [
+        summary,
+        '',
+        'Details:',
+        ...Object.entries(details).map(
+          ([k, v]) => `${k}: ${JSON.stringify(v)}`,
+        ),
+      ].join('\n'),
+    ) <= FORGE_DESCRIPTION_MAX_LENGTH;
+  const total = apisToEnable.length + apisToDisable.length;
+  if (fits(all)) return all;
+  // The longest list that fits: a text only grows with the APIs it lists, so a bisection finds it.
+  let low = 0;
+  let high = total - 1;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (fits(build(mid))) low = mid;
+    else high = mid - 1;
+  }
+  return build(low);
+}
+
 /** Longest diff, in characters, that a shadow-mode audit entry keeps. */
 export const MAX_AUDIT_DIFF_LENGTH = 4000;
 
@@ -688,10 +744,12 @@ export function createChangeSubmitter(options: {
         actorEmail: user.email,
         projectId,
         summary,
-        details: {
-          apisToEnable: diff.apisToEnable,
-          apisToDisable: diff.apisToDisable,
-        },
+        details: itsmDetails(
+          options.itsm.id,
+          summary,
+          diff.apisToEnable,
+          diff.apisToDisable,
+        ),
         externalUrl: mrUrl,
       });
     } catch {
