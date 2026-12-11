@@ -58,6 +58,8 @@ function setup(
     requestPageUrl?: string;
     projectId?: string;
     catalog?: LoadedCatalog;
+    /** APIs enabled on the project besides the locked one (the simulated Service Usage). */
+    enabled?: string[];
   } = {},
 ) {
   const projectId = options.projectId ?? PROJECT_A;
@@ -97,7 +99,7 @@ function setup(
   const reader = createProjectApiReader({
     projects,
     serviceUsage: createSimulatedServiceUsageClient({
-      [projectId]: ['locked.googleapis.com'],
+      [projectId]: ['locked.googleapis.com', ...(options.enabled ?? [])],
     }),
     catalog: () => options.catalog ?? testCatalog(),
     openChanges: id => changes.listOpen(id),
@@ -411,6 +413,168 @@ ${many
         `^\\[gcp-api-allowlist\\] ${id}: \\+40 / -0 \\(.* and \\d+ more\\)$`,
       ),
     );
+  });
+
+  it('fits the ITSM details of a 200-API batch under the gcp-core cap: the first APIs, then "and n more", not cut (#37)', async () => {
+    const many = Array.from(
+      { length: 200 },
+      (_, i) =>
+        `service-${String(i).padStart(3, '0')}-${'x'.repeat(
+          40,
+        )}.googleapis.com`,
+    );
+    const parsed = parseCatalog(
+      `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
+kind: ApiAllowlistCatalog
+metadata:
+  name: large
+  updatedAt: "2026-12-01"
+apis:
+${many
+  .map(
+    s =>
+      `  - service: ${s}\n    displayName: ${s}\n    category: Examples\n    tier: allowed`,
+  )
+  .join('\n')}
+`,
+    );
+    if (!parsed.ok) throw new Error('invalid large catalog');
+    const tickets = gitlabIssueRecorder();
+    const { submitter } = setup({
+      catalog: parsed.catalog,
+      itsm: tickets.hook,
+    });
+
+    const result = await submitter.submit(
+      USER,
+      PROJECT_A,
+      { toggles: many.map(service => ({ service, enable: true })) },
+      { mayToggle: true },
+    );
+
+    expect(result.request.status).toBe('MR_OPEN');
+    // gcp-core breaks a digit run after `-` with a zero-width space.
+    const body = tickets.posted.issue!.description.replace(/\u200B/g, '');
+    // gcp-core's marker when it cuts the user text (inertText.ts, `TRUNCATED`).
+    expect(body).not.toContain('(truncated)');
+    expect(body).toContain(many[0]);
+    const listed = many.filter(s => body.includes(s)).length;
+    const [, more] = /"and (\d+) more"/.exec(body) ?? [];
+    expect(listed).toBeLessThan(many.length);
+    expect(listed + Number(more)).toBe(many.length);
+  });
+
+  it.each(['webhook', 'my-cmdb', 'simulated', 'log'])(
+    'sends the whole API list to the ITSM hook %s, which gcp-core does not cap (#37)',
+    async hookId => {
+      const many = Array.from(
+        { length: 200 },
+        (_, i) =>
+          `service-${String(i).padStart(3, '0')}-${'x'.repeat(
+            40,
+          )}.googleapis.com`,
+      );
+      const parsed = parseCatalog(
+        `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
+kind: ApiAllowlistCatalog
+metadata:
+  name: large
+  updatedAt: "2026-12-01"
+apis:
+${many
+  .map(
+    s =>
+      `  - service: ${s}\n    displayName: ${s}\n    category: Examples\n    tier: allowed`,
+  )
+  .join('\n')}
+`,
+      );
+      if (!parsed.ok) throw new Error('invalid large catalog');
+      const sent: { details?: { apisToEnable?: string[] } }[] = [];
+      const hook: GcpItsmHook = {
+        id: hookId,
+        recordEvent: async input => {
+          sent.push(input);
+          return { status: 'recorded' };
+        },
+      };
+      const { submitter } = setup({ catalog: parsed.catalog, itsm: hook });
+      await submitter.submit(
+        USER,
+        PROJECT_A,
+        { toggles: many.map(service => ({ service, enable: true })) },
+        { mayToggle: true },
+      );
+      expect(sent[0].details?.apisToEnable).toEqual(many);
+    },
+  );
+
+  it('fits both lists of a batch that enables and disables APIs (#37)', async () => {
+    const mk = (prefix: string) =>
+      Array.from(
+        { length: 100 },
+        (_, i) =>
+          `${prefix}-${String(i).padStart(3, '0')}-${'x'.repeat(
+            40,
+          )}.googleapis.com`,
+      );
+    const on = mk('on');
+    const off = mk('off');
+    const parsed = parseCatalog(
+      `apiVersion: gcp-api-allowlist.gcp-backstage-plugins.github.io/v1alpha1
+kind: ApiAllowlistCatalog
+metadata:
+  name: large
+  updatedAt: "2026-12-01"
+apis:
+${[...on, ...off]
+  .map(
+    s =>
+      `  - service: ${s}\n    displayName: ${s}\n    category: Examples\n    tier: allowed`,
+  )
+  .join('\n')}
+`,
+    );
+    if (!parsed.ok) throw new Error('invalid large catalog');
+    const tfvars = `activate_apis = [\n  "locked.googleapis.com",\n${off
+      .map(s => `  "${s}",\n`)
+      .join('')}]\n`;
+    const tickets = gitlabIssueRecorder();
+    const { submitter } = setup({
+      catalog: parsed.catalog,
+      itsm: tickets.hook,
+      enabled: off,
+      gitops: createSimulatedGitOpsProvider({
+        files: {
+          [REPO]: { [`projects/dev/${PROJECT_A}/apis.auto.tfvars`]: tfvars },
+        },
+      }),
+    });
+    await submitter.submit(
+      USER,
+      PROJECT_A,
+      {
+        toggles: [
+          ...on.map(service => ({ service, enable: true })),
+          ...off.map(service => ({ service, enable: false })),
+        ],
+      },
+      { mayToggle: true },
+    );
+    const body = tickets.posted.issue!.description.replace(/\u200B/g, '');
+    expect(body).not.toContain('(truncated)');
+    for (const [key, all] of [
+      ['apisToEnable', on],
+      ['apisToDisable', off],
+    ] as const) {
+      const line = body.split('\n').find(l => l.startsWith(`${key}: `))!;
+      const items = JSON.parse(line.slice(key.length + 2)) as string[];
+      const last = items[items.length - 1];
+      const more = /^and (\d+) more$/.exec(last);
+      const listed = more ? items.slice(0, -1) : items;
+      expect(listed).toEqual(all.slice(0, listed.length));
+      expect(listed.length + Number(more?.[1] ?? 0)).toBe(all.length);
+    }
   });
 
   it('records no link when gcp-core gives an empty merge request URL (a provider link it would not keep)', async () => {
